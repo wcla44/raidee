@@ -36,6 +36,8 @@ pub struct Principal {
     pub name: String,
     /// Rôle.
     pub role: Role,
+    /// Id du jeton présenté (`tk-…`) : la rotation porte sur lui.
+    pub token_id: String,
 }
 
 /// Authentifie par jeton porteur.
@@ -45,19 +47,26 @@ pub fn auth(app: &Shared, headers: &HeaderMap) -> Result<Principal, ApiError> {
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
         .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "unauthenticated", "jeton manquant (Authorization: Bearer …)".into()))?;
-    let (name, role) = app
+    let (name, role, token_id) = app
         .store
         .user_by_token(token.trim())?
         .ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "unauthenticated", "jeton inconnu ou révoqué".into()))?;
-    Ok(Principal { name, role })
+    Ok(Principal { name, role, token_id })
 }
 
-pub(crate) fn need(p: &Principal, role: Role) -> Result<(), ApiError> {
+/// Exige un rôle. Un refus est audité (ADR 0019) : qui a tenté quoi, avec quel rôle. Seuls les
+/// appelants authentifiés arrivent ici ; les jetons inconnus ne laissent pas de trace dans
+/// l'audit, sans quoi n'importe qui pourrait le remplir.
+pub(crate) fn need(app: &Shared, p: &Principal, action: &str, role: Role) -> Result<(), ApiError> {
     if p.role >= role {
-        Ok(())
-    } else {
-        Err(ApiError(StatusCode::FORBIDDEN, "denied", format!("rôle {} requis (vous : {})", role.as_str(), p.role.as_str())))
+        return Ok(());
     }
+    app.store.audit(
+        &p.name,
+        "access.denied",
+        serde_json::json!({"action": action, "required": role.as_str(), "role": p.role.as_str(), "token": p.token_id}),
+    )?;
+    Err(ApiError(StatusCode::FORBIDDEN, "denied", format!("rôle {} requis (vous : {})", role.as_str(), p.role.as_str())))
 }
 
 pub(crate) fn now() -> u64 {
@@ -100,7 +109,7 @@ pub fn targets_json(app: &Shared) -> serde_json::Value {
 /// `GET /api/v1/targets`
 pub async fn targets(State(app): State<Shared>, h: HeaderMap) -> Result<Json<serde_json::Value>, ApiError> {
     let p = auth(&app, &h)?;
-    need(&p, Role::Viewer)?;
+    need(&app, &p, "targets", Role::Viewer)?;
     Ok(Json(targets_json(&app)))
 }
 
@@ -122,7 +131,7 @@ pub struct RunReq {
 /// Envoie une mission et attend le résultat (fonction partagée avec le MCP). Anneau sandbox
 /// SEULEMENT : l'anneau native ne passe que par l'inbox (`inbox::execute`), après validation.
 pub async fn run_mission(app: &Shared, p: &Principal, req: RunReq) -> Result<MissionResult, ApiError> {
-    need(p, Role::Operator)?;
+    need(app, p, "run_mission", Role::Operator)?;
     if req.ring.as_deref().is_some_and(|r| r != "sandbox") {
         return Err(ApiError(
             StatusCode::FORBIDDEN,
@@ -217,8 +226,36 @@ pub(crate) async fn dispatch(
         Err(e) => app.emit("mission.failed", serde_json::json!({"mission": m.id, "raidlet": raidlet, "target": target, "principal": by, "ring": ring_s, "code": e.1})),
     }
     match &out {
-        Ok(r) => app.store.audit(by, "mission.result", serde_json::json!({"mission": m.id, "exit": r.exit, "duration_ms": r.duration_ms, "redactions": r.redactions, "raidlet_audit": r.audit_hash, "stdout_sha256": raidee_trust::sha256_hex(r.stdout.as_bytes())}))?,
-        Err(e) => app.store.audit(by, "mission.failed", serde_json::json!({"mission": m.id, "code": e.1, "message": e.2}))?,
+        Ok(r) => {
+            // la sortie d'abord : si elle ne peut pas être gardée, la mission échoue côté API
+            // plutôt que de laisser un résultat sans trace (fail-closed)
+            app.store.mission_output_put(&crate::store::MissionOutput {
+                mission: m.id.clone(),
+                principal: by.to_string(),
+                target: target.to_string(),
+                raidlet: raidlet.clone(),
+                exit: r.exit,
+                stdout: r.stdout.clone(),
+                stderr: r.stderr.clone(),
+                truncated: r.truncated,
+                redactions: r.redactions,
+                duration_ms: r.duration_ms,
+                raidlet_audit: r.audit_hash.clone(),
+                created: 0,
+            })?;
+            app.store.audit(
+                by,
+                "mission.result",
+                serde_json::json!({"mission": m.id, "raidlet": raidlet, "target": target, "ring": ring_s, "exit": r.exit,
+                    "duration_ms": r.duration_ms, "redactions": r.redactions, "truncated": r.truncated, "raidlet_audit": r.audit_hash,
+                    "stdout_sha256": raidee_trust::sha256_hex(r.stdout.as_bytes()), "stderr_sha256": raidee_trust::sha256_hex(r.stderr.as_bytes())}),
+            )?
+        }
+        Err(e) => app.store.audit(
+            by,
+            "mission.failed",
+            serde_json::json!({"mission": m.id, "raidlet": raidlet, "target": target, "ring": ring_s, "code": e.1, "message": e.2}),
+        )?,
     };
     out
 }
@@ -264,14 +301,14 @@ pub fn make_join_token(app: &Shared, by: &str, req: &JoinReq) -> Result<String, 
 /// `POST /api/v1/join-tokens`
 pub async fn join_token(State(app): State<Shared>, h: HeaderMap, Json(req): Json<JoinReq>) -> Result<Json<serde_json::Value>, ApiError> {
     let p = auth(&app, &h)?;
-    need(&p, Role::Admin)?;
+    need(&app, &p, "join_token", Role::Admin)?;
     Ok(Json(serde_json::json!({"name": req.name, "token": make_join_token(&app, &p.name, &req)?})))
 }
 
 /// `GET /api/v1/raidlets`
 pub async fn raidlets(State(app): State<Shared>, h: HeaderMap) -> Result<Json<serde_json::Value>, ApiError> {
     let p = auth(&app, &h)?;
-    need(&p, Role::Viewer)?;
+    need(&app, &p, "raidlets", Role::Viewer)?;
     let rows = app.store.raidlets()?;
     let modes: Vec<(String, String)> =
         rows.iter().map(|r| app.store.apply_mode(&r.name).map(|(m, f)| (m.as_str().to_string(), f))).collect::<Result<_, _>>()?;
@@ -297,7 +334,7 @@ pub async fn raidlet_action(
     Path((name, action)): Path<(String, String)>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let p = auth(&app, &h)?;
-    need(&p, Role::Admin)?;
+    need(&app, &p, "raidlet_action", Role::Admin)?;
     let status = match action.as_str() {
         "approve" => "approved",
         "revoke" => "revoked",
@@ -327,7 +364,7 @@ pub struct UserReq {
 /// `POST /api/v1/users`
 pub async fn user_add(State(app): State<Shared>, h: HeaderMap, Json(req): Json<UserReq>) -> Result<Json<serde_json::Value>, ApiError> {
     let p = auth(&app, &h)?;
-    need(&p, Role::Admin)?;
+    need(&app, &p, "user_add", Role::Admin)?;
     let role = Role::parse(&req.role)
         .ok_or_else(|| ApiError(StatusCode::BAD_REQUEST, "bad_request", "rôle : viewer, operator, approver, admin".into()))?;
     let token = app.store.user_add(&req.name, role).map_err(|e| ApiError(StatusCode::CONFLICT, "conflict", e))?;
@@ -338,8 +375,146 @@ pub async fn user_add(State(app): State<Shared>, h: HeaderMap, Json(req): Json<U
 /// `GET /api/v1/users`
 pub async fn users(State(app): State<Shared>, h: HeaderMap) -> Result<Json<serde_json::Value>, ApiError> {
     let p = auth(&app, &h)?;
-    need(&p, Role::Admin)?;
+    need(&app, &p, "users", Role::Admin)?;
     Ok(Json(serde_json::json!(app.store.users()?.into_iter().map(|(n, r)| serde_json::json!({"name": n, "role": r})).collect::<Vec<_>>())))
+}
+
+// ── traçabilité (ADR 0019) ──────────────────────────────────────────────────────────────────────
+
+/// Événements d'audit rejouables dans le fil « Activité ». Liste FERMÉE : ce sont les types déjà
+/// diffusés en direct à tout utilisateur authentifié ; tout autre événement (utilisateurs, jetons,
+/// refus…) reste réservé à `GET /api/v1/audit` (admin).
+const FEED_KINDS: &[&str] = &[
+    "mission.sent",
+    "mission.result",
+    "mission.failed",
+    "raidlet.connected",
+    "raidlet.disconnected",
+    "proposal.created",
+    "proposal.approved",
+    "proposal.rejected",
+    "proposal.done",
+    "proposal.failed",
+    "release.published",
+    "policy.set",
+];
+
+/// Longueur maximale d'un script dans le fil (comme le flux en direct).
+const FEED_SCRIPT_MAX: usize = 200;
+
+/// Paramètres de `GET /api/v1/events/history`.
+#[derive(Debug, Deserialize)]
+pub struct HistoryQ {
+    /// Nombre d'événements (défaut 200, max 1000).
+    pub limit: Option<i64>,
+}
+
+/// `GET /api/v1/events/history` : les derniers événements du fil, relus depuis l'audit, au format
+/// du flux en direct (scripts tronqués), du plus ancien au plus récent.
+pub async fn events_history(
+    State(app): State<Shared>,
+    h: HeaderMap,
+    Query(q): Query<HistoryQ>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let p = auth(&app, &h)?;
+    need(&app, &p, "events_history", Role::Viewer)?;
+    let limit = q.limit.unwrap_or(200).clamp(1, 1000);
+    let rows = app.store.audit_feed(FEED_KINDS, limit)?;
+    let evs: Vec<serde_json::Value> = rows
+        .into_iter()
+        .map(|r| {
+            let mut ev = match r.detail {
+                serde_json::Value::Object(m) => serde_json::Value::Object(m),
+                _ => serde_json::json!({}),
+            };
+            if let Some(sc) = ev.get("script").and_then(|v| v.as_str()) {
+                ev["script"] = sc.chars().take(FEED_SCRIPT_MAX).collect::<String>().into();
+            }
+            if ev.get("principal").is_none() {
+                ev["principal"] = r.principal.clone().into();
+            }
+            if let (None, Some(name)) = (ev.get("raidlet"), r.principal.strip_prefix("raidlet:")) {
+                ev["raidlet"] = name.into();
+            }
+            if r.event == "proposal.approved" || r.event == "proposal.rejected" {
+                ev["by"] = r.principal.clone().into();
+            }
+            ev["type"] = r.event.into();
+            ev["ts"] = (r.ts * 1000).into();
+            ev["audit_seq"] = r.seq.into();
+            ev["audit_hash"] = r.hash.into();
+            ev["history"] = true.into();
+            ev
+        })
+        .collect();
+    Ok(Json(serde_json::json!(evs)))
+}
+
+/// `GET /api/v1/missions/{id}` : la sortie enregistrée d'une mission. Admin, ou l'auteur de la
+/// mission (un agent relit ce qu'il a lancé, pas ce qu'ont lancé les autres).
+pub async fn mission_output(State(app): State<Shared>, h: HeaderMap, Path(id): Path<String>) -> Result<Json<serde_json::Value>, ApiError> {
+    let p = auth(&app, &h)?;
+    let o =
+        app.store.mission_output(&id)?.ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "not_found", format!("mission inconnue : {id}")))?;
+    if o.principal != p.name {
+        need(&app, &p, "mission_output", Role::Admin)?;
+    }
+    app.store.audit(&p.name, "mission.output_read", serde_json::json!({"mission": id}))?;
+    Ok(Json(serde_json::to_value(&o).unwrap_or_default()))
+}
+
+// ── jetons de l'appelant (ADR 0018) ─────────────────────────────────────────────────────────────
+// Tout utilisateur authentifié gère SES jetons, et seulement les siens : chaque requête de la base
+// est filtrée par `p.name`, jamais par un nom venu de la requête.
+
+/// `GET /api/v1/me/tokens`
+pub async fn my_tokens(State(app): State<Shared>, h: HeaderMap) -> Result<Json<serde_json::Value>, ApiError> {
+    let p = auth(&app, &h)?;
+    let list = app.store.tokens(&p.name)?;
+    Ok(Json(serde_json::json!(
+        list.into_iter()
+            .map(|(id, label, created)| serde_json::json!({"id": id, "label": label, "created": created, "current": id == p.token_id}))
+            .collect::<Vec<_>>()
+    )))
+}
+
+/// Corps de `POST /api/v1/me/tokens`.
+#[derive(Debug, Deserialize)]
+pub struct TokenReq {
+    /// Étiquette (poste, usage) ; `default` si absente.
+    #[serde(default)]
+    pub label: Option<String>,
+}
+
+/// `POST /api/v1/me/tokens` : un jeton de plus ; sa valeur n'est renvoyée qu'ici.
+pub async fn my_token_create(
+    State(app): State<Shared>,
+    h: HeaderMap,
+    Json(req): Json<TokenReq>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let p = auth(&app, &h)?;
+    let label = req.label.unwrap_or_else(|| "default".into());
+    let (id, token) = app.store.token_create(&p.name, &label).map_err(|e| ApiError(StatusCode::BAD_REQUEST, "bad_request", e))?;
+    app.store.audit(&p.name, "token.created", serde_json::json!({"id": id, "label": label, "by_token": p.token_id}))?;
+    Ok(Json(serde_json::json!({"id": id, "label": label, "token": token})))
+}
+
+/// `POST /api/v1/me/tokens/rotate` : remplace le jeton présenté par un nouveau.
+pub async fn my_token_rotate(State(app): State<Shared>, h: HeaderMap) -> Result<Json<serde_json::Value>, ApiError> {
+    let p = auth(&app, &h)?;
+    let (id, token) = app.store.token_rotate(&p.name, &p.token_id).map_err(|e| ApiError(StatusCode::CONFLICT, "conflict", e))?;
+    app.store.audit(&p.name, "token.rotated", serde_json::json!({"old": p.token_id, "new": id}))?;
+    Ok(Json(serde_json::json!({"id": id, "replaced": p.token_id, "token": token})))
+}
+
+/// `POST /api/v1/me/tokens/{id}/revoke`
+pub async fn my_token_revoke(State(app): State<Shared>, h: HeaderMap, Path(id): Path<String>) -> Result<Json<serde_json::Value>, ApiError> {
+    let p = auth(&app, &h)?;
+    if !app.store.token_revoke(&p.name, &id)? {
+        return Err(ApiError(StatusCode::NOT_FOUND, "not_found", format!("jeton inconnu : {id}")));
+    }
+    app.store.audit(&p.name, "token.revoked", serde_json::json!({"id": id, "by_token": p.token_id}))?;
+    Ok(Json(serde_json::json!({"id": id, "revoked": true, "was_current": id == p.token_id})))
 }
 
 /// Paramètres de `GET /api/v1/audit`.
@@ -354,7 +529,7 @@ pub struct AuditQ {
 /// `GET /api/v1/audit`
 pub async fn audit(State(app): State<Shared>, h: HeaderMap, Query(q): Query<AuditQ>) -> Result<Json<serde_json::Value>, ApiError> {
     let p = auth(&app, &h)?;
-    need(&p, Role::Admin)?;
+    need(&app, &p, "audit", Role::Admin)?;
     if q.verify.unwrap_or(false) {
         return match app.store.audit_verify() {
             Ok(n) => Ok(Json(serde_json::json!({"ok": true, "entries": n}))),
@@ -388,7 +563,7 @@ pub struct ProposalsQ {
 /// `GET /api/v1/proposals` (lecture : viewer ; tout le monde voit l'inbox, c'est voulu)
 pub async fn proposals(State(app): State<Shared>, h: HeaderMap, Query(q): Query<ProposalsQ>) -> Result<Json<serde_json::Value>, ApiError> {
     let p = auth(&app, &h)?;
-    need(&p, Role::Viewer)?;
+    need(&app, &p, "proposals", Role::Viewer)?;
     Ok(Json(serde_json::json!(app.store.proposals(q.status.as_deref(), q.limit.unwrap_or(100).clamp(1, 1000))?)))
 }
 
@@ -407,7 +582,7 @@ pub async fn proposal(
     Query(q): Query<ProposalQ>,
 ) -> Result<Json<crate::store::Proposal>, ApiError> {
     let p = auth(&app, &h)?;
-    need(&p, Role::Viewer)?;
+    need(&app, &p, "proposal", Role::Viewer)?;
     Ok(Json(crate::inbox::wait(&app, &id, q.wait.unwrap_or(0)).await?))
 }
 
@@ -438,7 +613,7 @@ pub async fn proposal_decide(
 /// `GET /api/v1/policies` : politiques explicites et groupes des raidlets.
 pub async fn policies(State(app): State<Shared>, h: HeaderMap) -> Result<Json<serde_json::Value>, ApiError> {
     let p = auth(&app, &h)?;
-    need(&p, Role::Viewer)?;
+    need(&app, &p, "policies", Role::Viewer)?;
     let pol: Vec<serde_json::Value> = app
         .store
         .policies()?
@@ -462,7 +637,7 @@ pub struct PolicyReq {
 /// `PUT /api/v1/policies` (admin) : qui peut appliquer les écritures d'une portée.
 pub async fn policy_set(State(app): State<Shared>, h: HeaderMap, Json(req): Json<PolicyReq>) -> Result<Json<serde_json::Value>, ApiError> {
     let p = auth(&app, &h)?;
-    need(&p, Role::Admin)?;
+    need(&app, &p, "policy_set", Role::Admin)?;
     let ok_scope = req.scope.split_once(':').is_some_and(|(k, v)| (k == "group" || k == "raidlet") && crate::store::valid_name(v));
     if !ok_scope {
         return Err(ApiError(StatusCode::BAD_REQUEST, "bad_request", "portée : group:<nom> ou raidlet:<nom>".into()));
@@ -495,7 +670,7 @@ pub async fn raidlet_group(
     Json(req): Json<GroupReq>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let p = auth(&app, &h)?;
-    need(&p, Role::Admin)?;
+    need(&app, &p, "raidlet_group", Role::Admin)?;
     if !crate::store::valid_name(&req.group) {
         return Err(ApiError(StatusCode::BAD_REQUEST, "bad_request", "groupe : 1 à 64 caractères [A-Za-z0-9._-]".into()));
     }

@@ -63,7 +63,7 @@ pub async fn publish(
     body: Bytes,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let p = auth(&app, &h)?;
-    need(&p, Role::Admin)?;
+    need(&app, &p, "updates::publish", Role::Admin)?;
     let bad = |m: String| ApiError(StatusCode::BAD_REQUEST, "bad_request", m);
     if !valid_file(&f) {
         return Err(bad(format!("nom de fichier invalide : {f}")));
@@ -118,7 +118,7 @@ pub async fn publish(
 /// `GET /api/v1/updates` : la release disponible et l'état de la flotte.
 pub async fn status(State(app): State<Shared>, h: HeaderMap) -> Result<Json<serde_json::Value>, ApiError> {
     let p = auth(&app, &h)?;
-    need(&p, Role::Viewer)?;
+    need(&app, &p, "updates::status", Role::Viewer)?;
     let m = current(&app);
     let avail = m.as_ref().map(|m| m.version.clone());
     let outdated = |v: &str| avail.as_deref().is_some_and(|a| is_newer(a, v));

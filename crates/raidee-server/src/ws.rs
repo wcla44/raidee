@@ -190,6 +190,7 @@ async fn session(app: Shared, mut ws: WebSocket) -> Result<(), String> {
     }
     drop(conns);
     eprintln!("raidlet {name} déconnecté : {end}");
+    app.store.audit(&format!("raidlet:{name}"), "raidlet.disconnected", serde_json::json!({"reason": end}))?;
     app.emit("raidlet.disconnected", serde_json::json!({"raidlet": name, "reason": end}));
     Ok(())
 }

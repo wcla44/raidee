@@ -56,11 +56,19 @@ raidee policy show | check <user> <target> [--ring native]
 raidee join-token create <name> [--ttl 1h] [--auto-approve] | ls | revoke <name>
 raidee raidlet ls | approve <name> | revoke <name>
 raidee user add <name> [--role viewer|operator|approver|admin] | ls | rm | token <name>
+raidee token ls | create [--label L] | rotate | revoke <tk-id>   # your own access tokens
+raidee mission <id>                                         # stored output of a mission (admin or author)
 
 raidee mcp install claude|codex|generic [--apply]           # prints or runs `claude mcp add …`
 raidee mcp stdio                                            # MCP bridge stdio ↔ HTTPS
 raidee completion bash|zsh|fish|elvish|powershell
 ```
+
+`raidee token` manages **your own** access tokens, whatever your role (ADR 0018): one per machine
+or use (laptop, CI, an agent's MCP bridge), up to 16. `create` prints the new token once;
+`rotate` replaces the token of the current context and saves the new one in it (with
+`RAIDEE_TOKEN` set, it prints it instead); `revoke` takes an id from `ls` (`*` marks the token of
+the current context). Token values never appear in listings or in the audit log.
 
 `raidee run` is **the same thing** as the MCP tool `run`: a human can replay exactly what an AI
 agent did by copying the line from the audit log.
@@ -72,6 +80,7 @@ raidee-server init --url https://raidee.example.internal:8443 [--listen 0.0.0.0:
                   [--data-dir /var/lib/raidee-server] [--tls self-signed|files] [--dry-run]
 raidee-server serve
 raidee-server admin user-add <name> [--role admin] | join-token <name> [--ttl 1h] | audit-verify
+raidee-server admin user-token <name> [--label L] [--replace] | user-tokens <name>
 raidee-server config validate | show | schema
 raidee-server gen systemd | compose | helm-values
 raidee-server rotate-keys | backup <file>
@@ -81,6 +90,10 @@ raidee-server completion <shell>
 `init` writes a **commented** configuration, the keys, the self-signed certificate (its
 fingerprint is printed for `raidee login`), the systemd unit, and the first admin's token. It ends
 with the next steps to copy.
+
+`admin user-token` issues an **additional** token for a user who lost theirs; `--replace` also
+revokes all their other tokens (compromised account). Both run on the server host, against the
+database, without a token.
 
 ## `raidlet`
 

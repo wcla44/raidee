@@ -53,7 +53,7 @@ fn bad(msg: impl Into<String>) -> ApiError {
 /// Crée une proposition. Selon la politique effective du raidlet : refus (`off`), attente d'un
 /// humain (`human`), ou application immédiate (`danger`).
 pub async fn propose(app: &Shared, p: &Principal, req: ProposeReq) -> Result<Proposal, ApiError> {
-    need(p, Role::Operator)?;
+    need(app, p, "inbox::propose", Role::Operator)?;
     if req.script.trim().is_empty() || req.script.len() > 16 << 10 {
         return Err(bad("script vide ou trop long (16 Kio max)"));
     }
@@ -151,7 +151,7 @@ pub async fn wait(app: &Shared, id: &str, wait_s: u64) -> Result<Proposal, ApiEr
 
 /// Décision humaine : approuver (puis exécuter) ou refuser.
 pub async fn decide(app: &Shared, p: &Principal, id: &str, approve: bool, note: Option<String>) -> Result<Proposal, ApiError> {
-    need(p, Role::Approver)?;
+    need(app, p, "inbox::decide", Role::Approver)?;
     let prop = get(app, id)?;
     if prop.status != "pending" {
         return Err(ApiError(StatusCode::CONFLICT, "not_pending", format!("proposition {id} : état {}", prop.status)));

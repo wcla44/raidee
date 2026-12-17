@@ -9,8 +9,17 @@
   connected; amber: degraded protections; dashed red: disconnected. Mouse wheel: zoom; drag: pan;
   ◎: recenter.
 - **Live view**: each mission sends a particle traveling server → raidlet → target, then the
-  result comes back (green: exit 0, amber: other code, red: denied). The "Activité" (activity) feed lists
+  result comes back (green: exit 0, amber: other code, red: denied). The "Activity" feed lists
   connections and missions; the header shows raidlets, targets, missions per minute, degraded.
+- **Unfolding an activity entry** (click, Enter or Space) shows the whole event: who, target,
+  raidlet, ring, mission or proposal id, exit code, duration, redactions, audit hash, and the
+  script. The live stream carries scripts truncated to 200 characters (it is readable by every
+  role, the audit log only by admins): a truncated script says so; the full one is in
+  `raidee audit`. On a mission result, **Show output** loads the stored stdout/stderr (admins and
+  the mission's author; each read is audited). The feed is reloaded from the audit log when the
+  page opens (ADR 0019), so it does not start empty.
+- **Language**: French or English (FR/EN switch in the top bar and on the login card). Default
+  from the browser language, choice kept in the browser (`localStorage`).
 - **The inspector**: click on a raidlet (version, enrollment, last connection, degraded
   protections, targets) or on a target (capabilities, discovered tools and their help).
 - **The jack-in**: a console attached to a target (button, or double-click on the target). Quick

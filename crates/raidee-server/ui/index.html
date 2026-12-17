@@ -14,12 +14,13 @@
   <form id="login-form" class="login-card glass" autocomplete="off">
     <img src="/ui/logo.svg" alt="" class="login-logo" width="64" height="64">
     <h1>raidee</h1>
-    <p class="muted">voir la prod sans y toucher</p>
-    <label for="token">Jeton d'accès</label>
+    <p class="muted" data-i18n="tagline">voir la prod sans y toucher</p>
+    <label for="token" data-i18n="login.token">Jeton d'accès</label>
     <input id="token" name="token" type="password" placeholder="raidee_…" spellcheck="false" required>
-    <p class="hint">Le jeton reste dans cet onglet (sessionStorage). Chaque action est faite en votre nom et auditée, comme avec la CLI.</p>
+    <p class="hint" data-i18n="login.hint">Le jeton reste dans cet onglet (sessionStorage). Chaque action est faite en votre nom et auditée, comme avec la CLI.</p>
     <p id="login-error" class="error" hidden></p>
-    <button type="submit" class="btn primary">Entrer</button>
+    <button type="submit" class="btn primary" data-i18n="login.enter">Entrer</button>
+    <div class="lang login-lang" role="group" aria-label="Langue" data-i18n-aria="lang.title"><button type="button" data-lang="fr">FR</button><button type="button" data-lang="en">EN</button></div>
   </form>
 </div>
 
@@ -27,26 +28,27 @@
   <div class="brand">
     <img src="/ui/logo.svg" alt="" width="30" height="30">
     <span class="wordmark">raidee</span>
-    <span class="tagline">voir la prod sans y toucher</span>
+    <span class="tagline" data-i18n="tagline">voir la prod sans y toucher</span>
   </div>
   <div class="stats">
-    <div class="stat"><span class="stat-k">raidlets</span><span class="stat-v" id="st-raidlets">–</span></div>
-    <div class="stat"><span class="stat-k">cibles</span><span class="stat-v" id="st-targets">–</span></div>
-    <div class="stat"><span class="stat-k">missions / min</span><span class="stat-v" id="st-rate">0</span><svg id="st-spark" class="spark" viewBox="0 0 60 18" aria-hidden="true"><polyline points=""></polyline></svg></div>
-    <div class="stat"><span class="stat-k">dégradés</span><span class="stat-v" id="st-degraded">–</span></div>
+    <div class="stat"><span class="stat-k" data-i18n="stat.raidlets">raidlets</span><span class="stat-v" id="st-raidlets">–</span></div>
+    <div class="stat"><span class="stat-k" data-i18n="stat.targets">cibles</span><span class="stat-v" id="st-targets">–</span></div>
+    <div class="stat"><span class="stat-k" data-i18n="stat.rate">missions / min</span><span class="stat-v" id="st-rate">0</span><svg id="st-spark" class="spark" viewBox="0 0 60 18" aria-hidden="true"><polyline points=""></polyline></svg></div>
+    <div class="stat"><span class="stat-k" data-i18n="stat.degraded">dégradés</span><span class="stat-v" id="st-degraded">–</span></div>
   </div>
   <div class="who">
-    <span id="live" class="live off" title="flux d'événements"><i></i><b>hors ligne</b></span>
+    <span id="live" class="live off" title="flux d'événements" data-i18n-title="live.title"><i></i><b>hors ligne</b></span>
     <span id="upd" class="upd" hidden></span>
-    <button id="inbox-btn" class="btn ghost inbox-btn" type="button" title="Inbox : actions en écriture proposées">⟁ Inbox <b id="inbox-n" class="inbox-n" hidden>0</b></button>
+    <button id="inbox-btn" class="btn ghost inbox-btn" type="button" title="Inbox : actions en écriture proposées" data-i18n-title="inbox.btn.title">⟁ Inbox <b id="inbox-n" class="inbox-n" hidden>0</b></button>
     <span id="me" class="me"></span>
-    <button id="logout" class="btn ghost" type="button">Quitter</button>
+    <div class="lang" role="group" aria-label="Langue" data-i18n-aria="lang.title"><button type="button" data-lang="fr">FR</button><button type="button" data-lang="en">EN</button></div>
+    <button id="logout" class="btn ghost" type="button" data-i18n="logout">Quitter</button>
   </div>
 </header>
 
 <main class="layout">
   <section class="stage" id="stage">
-    <svg id="sky" class="sky" role="img" aria-label="Constellation des raidlets et de leurs cibles">
+    <svg id="sky" class="sky" role="img" aria-label="Constellation des raidlets et de leurs cibles" data-i18n-aria="sky.aria">
       <defs>
         <radialGradient id="g-core" cx="50%" cy="50%" r="50%">
           <stop offset="0%" stop-color="#7DD3FC" stop-opacity="0.55"></stop>
@@ -68,28 +70,28 @@
     <div class="legend glass" id="legend"></div>
 
     <div class="zoom glass">
-      <button type="button" id="z-in" title="Zoom avant">+</button>
-      <button type="button" id="z-out" title="Zoom arrière">−</button>
-      <button type="button" id="z-fit" title="Recentrer">◎</button>
+      <button type="button" id="z-in" title="Zoom avant" data-i18n-title="zoom.in" data-i18n-aria="zoom.in">+</button>
+      <button type="button" id="z-out" title="Zoom arrière" data-i18n-title="zoom.out" data-i18n-aria="zoom.out">−</button>
+      <button type="button" id="z-fit" title="Recentrer" data-i18n-title="zoom.fit" data-i18n-aria="zoom.fit">◎</button>
     </div>
 
     <div class="feed glass">
-      <div class="panel-h" title="replier / déplier"><span>Activité</span><span class="muted small">en direct · cliquer pour replier</span></div>
+      <div class="panel-h" title="replier / déplier" data-i18n-title="feed.fold"><span data-i18n="feed.title">Activité</span><span class="muted small" data-i18n="feed.sub">en direct · cliquer pour replier</span></div>
       <ol id="feed"></ol>
     </div>
 
     <div id="tooltip" class="tooltip" hidden></div>
   </section>
 
-  <section id="inbox" class="inbox glass" hidden aria-label="Inbox des propositions">
+  <section id="inbox" class="inbox glass" hidden aria-label="Inbox des propositions" data-i18n-aria="inbox.aria">
     <div class="inbox-h">
       <h2>Inbox</h2>
-      <span class="muted small">actions en écriture proposées · exécutées en root après validation</span>
-      <button type="button" id="inbox-close" class="btn ghost small">Fermer</button>
+      <span class="muted small" data-i18n="inbox.sub">actions en écriture proposées · exécutées en root après validation</span>
+      <button type="button" id="inbox-close" class="btn ghost small" data-i18n="close">Fermer</button>
     </div>
     <div class="tabs" id="inbox-tabs">
-      <button type="button" class="tab on" data-f="pending">En attente</button>
-      <button type="button" class="tab" data-f="all">Historique</button>
+      <button type="button" class="tab on" data-f="pending" data-i18n="inbox.tab.pending">En attente</button>
+      <button type="button" class="tab" data-f="all" data-i18n="inbox.tab.all">Historique</button>
     </div>
     <div class="inbox-body">
       <ol id="inbox-list" class="inbox-list"></ol>
@@ -101,8 +103,8 @@
     <section id="inspector" class="inspector glass">
       <div class="empty">
         <div class="empty-orbit"><i></i><i></i><i></i></div>
-        <p>Choisissez un raidlet ou une cible dans la constellation.</p>
-        <p class="muted small">Chaque raidlet annonce ses capacités ; raidee en déduit ce que vous pouvez explorer.</p>
+        <p data-i18n="ins.empty1">Choisissez un raidlet ou une cible dans la constellation.</p>
+        <p class="muted small" data-i18n="ins.empty2">Chaque raidlet annonce ses capacités ; raidee en déduit ce que vous pouvez explorer.</p>
       </div>
     </section>
 
@@ -111,17 +113,17 @@
         <span class="jack">⌁ jack-in</span>
         <span id="c-target" class="c-target"></span>
         <span id="c-meta" class="muted small"></span>
-        <button type="button" id="c-close" class="btn ghost small">Fermer</button>
+        <button type="button" id="c-close" class="btn ghost small" data-i18n="close">Fermer</button>
       </div>
       <div id="c-caps" class="chips"></div>
       <div id="c-quick" class="quick"></div>
       <div id="c-out" class="c-out" aria-live="polite"></div>
       <form id="c-form" class="c-form" autocomplete="off">
         <span id="c-prompt" class="c-prompt"></span>
-        <input id="c-input" type="text" spellcheck="false" placeholder="commande (Tab : compléter · ↑↓ : historique)" aria-label="commande">
-        <button type="submit" class="btn primary small">Lancer</button>
+        <input id="c-input" type="text" spellcheck="false" placeholder="commande (Tab : compléter · ↑↓ : historique)" aria-label="commande" data-i18n-placeholder="c.placeholder" data-i18n-aria="c.aria">
+        <button type="submit" class="btn primary small" data-i18n="c.run">Lancer</button>
       </form>
-      <p class="c-foot muted small">Lecture seule : la cible ne peut pas être modifiée. Chaque mission est signée, exécutée en sandbox, caviardée et auditée.</p>
+      <p class="c-foot muted small" data-i18n="c.foot">Lecture seule : la cible ne peut pas être modifiée. Chaque mission est signée, exécutée en sandbox, caviardée et auditée.</p>
     </section>
   </aside>
 </main>

@@ -26,43 +26,451 @@ function sv(tag, attrs = {}, ...kids) {
   return n;
 }
 
+// ── langues : un seul dictionnaire, `t()` pour le texte, `tn()` pour mêler texte et nœuds ─────
+// Les messages venus du serveur (erreurs d'API) restent tels qu'envoyés.
+const I18N = {
+  fr: {
+    "doc.title": "raidee — voir la prod sans y toucher",
+    tagline: "voir la prod sans y toucher",
+    "lang.title": "Langue",
+    "login.token": "Jeton d'accès",
+    "login.hint": "Le jeton reste dans cet onglet (sessionStorage). Chaque action est faite en votre nom et auditée, comme avec la CLI.",
+    "login.enter": "Entrer",
+    "login.refused": "Jeton refusé.",
+    "login.unreachable": "Serveur injoignable : {msg}",
+    "session.expired": "Session expirée.",
+    "stat.raidlets": "raidlets",
+    "stat.targets": "cibles",
+    "stat.rate": "missions / min",
+    "stat.degraded": "dégradés",
+    "live.title": "flux d'événements",
+    "live.off": "hors ligne",
+    "live.on": "en direct",
+    "live.wait": "reconnexion…",
+    "inbox.btn.title": "Inbox : actions en écriture proposées",
+    logout: "Quitter",
+    "sky.aria": "Constellation des raidlets et de leurs cibles",
+    "zoom.in": "Zoom avant",
+    "zoom.out": "Zoom arrière",
+    "zoom.fit": "Recentrer",
+    "feed.title": "Activité",
+    "feed.sub": "en direct · cliquer pour replier",
+    "feed.fold": "replier / déplier",
+    "feed.toggle": "afficher / masquer le détail",
+    "feed.script_cut": "tronqué à 200 caractères — script complet dans l'audit (`raidee audit`)",
+    "feed.output": "Afficher la sortie",
+    "feed.output_loading": "chargement…",
+    "feed.output_truncated": "sortie tronquée par le raidlet (on garde la fin)",
+    "feed.history": "historique",
+    "inbox.aria": "Inbox des propositions",
+    "inbox.sub": "actions en écriture proposées · exécutées en root après validation",
+    close: "Fermer",
+    "inbox.tab.pending": "En attente",
+    "inbox.tab.all": "Historique",
+    "inbox.none_pending": "Rien en attente.",
+    "inbox.none": "Aucune proposition.",
+    "inbox.select": "Sélectionnez une proposition.",
+    "inbox.meta": "{id} · proposée par {by} {ago} · raidlet {raidlet}",
+    "inbox.decided": " · décidée par {by}",
+    "inbox.note": " · « {note} »",
+    "inbox.reason": "Motif",
+    "inbox.risk": "Risque",
+    "inbox.rollback": "Retour arrière",
+    "inbox.script": "SCRIPT EXÉCUTÉ EN ROOT",
+    "inbox.failure": "Échec",
+    "inbox.result": "Résultat · exit={exit} · {ms} ms",
+    "inbox.role": "Votre rôle ({role}) ne permet pas de décider : il faut approver ou admin.",
+    "inbox.note_ph": "note (motif du refus, remarque…)",
+    "inbox.reject": "Refuser",
+    "inbox.own": "Vous ne pouvez pas approuver votre propre proposition.",
+    "inbox.confirm": "Confirmer : exécuter en root sur {target}",
+    "inbox.approve": "Approuver…",
+    "ins.empty1": "Choisissez un raidlet ou une cible dans la constellation.",
+    "ins.empty2": "Chaque raidlet annonce ses capacités ; raidee en déduit ce que vous pouvez explorer.",
+    "ins.raidlet_sub": "raidlet · démon en lecture seule près des cibles",
+    "ins.enrollment": "enrôlement",
+    "ins.group": "groupe",
+    "ins.writes": "écritures",
+    "ins.default": "défaut",
+    "ins.version": "version",
+    "ins.seen": "vu",
+    "ins.targets": "cibles",
+    "ins.sec_targets": "Cibles",
+    "ins.no_targets": "Aucune cible annoncée.",
+    "ins.rl_down": "Raidlet déconnecté : ses cibles réapparaîtront à sa reconnexion.",
+    "ins.served_by": "cible servie par {raidlet}",
+    "ins.danger": "Mode danger : un agent applique lui-même ses propositions sur cette cible, sans validation humaine.",
+    "ins.caps": "Capacités",
+    "ins.tools": "Outils découverts",
+    "ins.help": "aide",
+    "ins.jackin": "⌁ Jack-in",
+    "card.jackin": "⌁ jack-in",
+    "state.connected": "connecté",
+    "state.degraded": "dégradé",
+    "state.disconnected": "déconnecté",
+    "node.targets": "{n} cible(s)",
+    "tip.degraded": "dégradé : {list}",
+    "tip.tools": "outils : {list}",
+    "tip.dblclick": "double-clic : jack-in",
+    "via": "{kind} · via {raidlet}",
+    "kind.node": "nœud",
+    "kind.k8s": "kubernetes",
+    "kind.prometheus": "prometheus",
+    "kind.alertmanager": "alerting",
+    "kind.loki": "loki",
+    "kind.graylog": "graylog",
+    "q.procs_cpu": "procs (top cpu)",
+    "q.procs_mem": "procs (top mém.)",
+    "q.units_failed": "units en échec",
+    "q.logs_err": "journal : erreurs 1 h",
+    "q.listen": "ports en écoute",
+    "q.pods": "pods (tous)",
+    "q.events": "événements Warning",
+    "q.nodes": "nœuds",
+    "q.top_nodes": "top nœuds",
+    "q.deployments": "déploiements",
+    "q.down": "cibles down",
+    "q.alerts": "alertes actives",
+    "q.silences": "silences",
+    "q.graylog_err": "graylog : erreurs 1 h",
+    "q.loki_err": "loki : erreurs 1 h",
+    "c.placeholder": "commande (Tab : compléter · ↑↓ : historique)",
+    "c.aria": "commande",
+    "c.run": "Lancer",
+    "c.foot": "Lecture seule : la cible ne peut pas être modifiée. Chaque mission est signée, exécutée en sandbox, caviardée et auditée.",
+    "c.connected": "Connecté à {target}. Les actions ci-dessus viennent des outils que cette cible annonce. Tout est en lecture seule.",
+    "run.flying": "mission en vol…",
+    "run.truncated": "sortie tronquée",
+    "run.redactions": "{n} caviardage(s)",
+    "run.audit_title": "entrée d'audit chaînée du raidlet",
+    "run.audit": "audit {h}",
+    "run.signed": "signé par {raidlet}",
+    "apply.human": "validation humaine",
+    "apply.danger": "⚠ danger : l'agent applique",
+    "apply.off": "aucune écriture",
+    "st.pending": "en attente",
+    "st.approved": "approuvée",
+    "st.running": "en cours",
+    "st.done": "appliquée",
+    "st.failed": "échec",
+    "st.rejected": "refusée",
+    "st.expired": "expirée",
+    "ago.s": "il y a {n} s",
+    "ago.min": "il y a {n} min",
+    "ago.h": "il y a {n} h",
+    "ago.d": "il y a {n} j",
+    "upd.late": "↑ {v} · {n} à mettre à jour",
+    "upd.ok": "v{v} · à jour",
+    "upd.late_title": "En retard sur {v} :\n{list}\n\nraidee upgrade --check",
+    "upd.ok_title": "Toute la flotte connectée est en {v}.",
+    "ev.connected": "{raidlet} s'est connecté",
+    "ev.disconnected": "{raidlet} déconnecté",
+    "ev.sent": "{principal} → {target} {script}",
+    "ev.result": "{target} exit={exit} · {ms} ms",
+    "ev.redactions": " · {n} caviardage(s)",
+    "ev.failed": "{target} refusée : {code}",
+    "ev.proposed": "{principal} propose une écriture sur {target}",
+    "ev.proposed_danger": " — appliquée d'office (danger)",
+    "ev.proposed_wait": " — en attente de validation",
+    "ev.approved": "proposition {proposal} approuvée par {by}",
+    "ev.rejected": "proposition {proposal} refusée par {by}",
+    "ev.done": "écriture {proposal} sur {target} appliquée",
+    "ev.pfailed": "écriture {proposal} sur {target} en échec (exit={exit})",
+    "ev.release": "release {version} publiée par {by}",
+    "ev.policy": "politique {scope} → {apply} (par {by})",
+    "ev.inherited": "héritée",
+    "f.type": "type",
+    "f.ts": "heure",
+    "f.received": "reçu",
+    "f.principal": "principal",
+    "f.by": "par",
+    "f.raidlet": "raidlet",
+    "f.target": "cible",
+    "f.ring": "anneau",
+    "f.mission": "mission",
+    "f.proposal": "proposition",
+    "f.apply": "écritures",
+    "f.policy": "politique",
+    "f.scope": "portée",
+    "f.exit": "code de sortie",
+    "f.duration_ms": "durée",
+    "f.redactions": "caviardages",
+    "f.code": "code d'erreur",
+    "f.message": "message",
+    "f.error": "erreur",
+    "f.reason": "motif",
+    "f.version": "version",
+    "f.script_sha256": "sha256 du script",
+    "f.audit_hash": "empreinte d'audit",
+    "f.stdout": "sortie standard",
+    "f.stderr": "sortie d'erreur",
+    "f.audit_seq": "n° d'audit",
+    "f.script": "script",
+  },
+  en: {
+    "doc.title": "raidee — see prod without touching it",
+    tagline: "see prod without touching it",
+    "lang.title": "Language",
+    "login.token": "Access token",
+    "login.hint": "The token stays in this tab (sessionStorage). Every action is made in your name and audited, as with the CLI.",
+    "login.enter": "Sign in",
+    "login.refused": "Token rejected.",
+    "login.unreachable": "Server unreachable: {msg}",
+    "session.expired": "Session expired.",
+    "stat.raidlets": "raidlets",
+    "stat.targets": "targets",
+    "stat.rate": "missions / min",
+    "stat.degraded": "degraded",
+    "live.title": "event stream",
+    "live.off": "offline",
+    "live.on": "live",
+    "live.wait": "reconnecting…",
+    "inbox.btn.title": "Inbox: proposed write actions",
+    logout: "Sign out",
+    "sky.aria": "Constellation of raidlets and their targets",
+    "zoom.in": "Zoom in",
+    "zoom.out": "Zoom out",
+    "zoom.fit": "Recenter",
+    "feed.title": "Activity",
+    "feed.sub": "live · click to fold",
+    "feed.fold": "fold / unfold",
+    "feed.toggle": "show / hide details",
+    "feed.script_cut": "truncated to 200 characters — full script in the audit log (`raidee audit`)",
+    "feed.output": "Show output",
+    "feed.output_loading": "loading…",
+    "feed.output_truncated": "output truncated by the raidlet (the end is kept)",
+    "feed.history": "history",
+    "inbox.aria": "Proposals inbox",
+    "inbox.sub": "proposed write actions · run as root after approval",
+    close: "Close",
+    "inbox.tab.pending": "Pending",
+    "inbox.tab.all": "History",
+    "inbox.none_pending": "Nothing pending.",
+    "inbox.none": "No proposals.",
+    "inbox.select": "Select a proposal.",
+    "inbox.meta": "{id} · proposed by {by} {ago} · raidlet {raidlet}",
+    "inbox.decided": " · decided by {by}",
+    "inbox.note": " · “{note}”",
+    "inbox.reason": "Reason",
+    "inbox.risk": "Risk",
+    "inbox.rollback": "Rollback",
+    "inbox.script": "SCRIPT RUN AS ROOT",
+    "inbox.failure": "Failure",
+    "inbox.result": "Result · exit={exit} · {ms} ms",
+    "inbox.role": "Your role ({role}) cannot decide: approver or admin is required.",
+    "inbox.note_ph": "note (reason for rejection, remark…)",
+    "inbox.reject": "Reject",
+    "inbox.own": "You cannot approve your own proposal.",
+    "inbox.confirm": "Confirm: run as root on {target}",
+    "inbox.approve": "Approve…",
+    "ins.empty1": "Pick a raidlet or a target in the constellation.",
+    "ins.empty2": "Each raidlet announces its capabilities; raidee derives what you can explore.",
+    "ins.raidlet_sub": "raidlet · read-only daemon next to the targets",
+    "ins.enrollment": "enrollment",
+    "ins.group": "group",
+    "ins.writes": "writes",
+    "ins.default": "default",
+    "ins.version": "version",
+    "ins.seen": "seen",
+    "ins.targets": "targets",
+    "ins.sec_targets": "Targets",
+    "ins.no_targets": "No target announced.",
+    "ins.rl_down": "Raidlet disconnected: its targets will reappear when it reconnects.",
+    "ins.served_by": "target served by {raidlet}",
+    "ins.danger": "Danger mode: an agent applies its own proposals on this target, without human approval.",
+    "ins.caps": "Capabilities",
+    "ins.tools": "Discovered tools",
+    "ins.help": "help",
+    "ins.jackin": "⌁ Jack-in",
+    "card.jackin": "⌁ jack-in",
+    "state.connected": "connected",
+    "state.degraded": "degraded",
+    "state.disconnected": "disconnected",
+    "node.targets": "{n} target(s)",
+    "tip.degraded": "degraded: {list}",
+    "tip.tools": "tools: {list}",
+    "tip.dblclick": "double-click: jack-in",
+    "via": "{kind} · via {raidlet}",
+    "kind.node": "node",
+    "kind.k8s": "kubernetes",
+    "kind.prometheus": "prometheus",
+    "kind.alertmanager": "alerting",
+    "kind.loki": "loki",
+    "kind.graylog": "graylog",
+    "q.procs_cpu": "procs (top cpu)",
+    "q.procs_mem": "procs (top mem.)",
+    "q.units_failed": "failed units",
+    "q.logs_err": "journal: errors 1 h",
+    "q.listen": "listening ports",
+    "q.pods": "pods (all)",
+    "q.events": "Warning events",
+    "q.nodes": "nodes",
+    "q.top_nodes": "top nodes",
+    "q.deployments": "deployments",
+    "q.down": "down targets",
+    "q.alerts": "active alerts",
+    "q.silences": "silences",
+    "q.graylog_err": "graylog: errors 1 h",
+    "q.loki_err": "loki: errors 1 h",
+    "c.placeholder": "command (Tab: complete · ↑↓: history)",
+    "c.aria": "command",
+    "c.run": "Run",
+    "c.foot": "Read-only: the target cannot be modified. Every mission is signed, run in a sandbox, redacted and audited.",
+    "c.connected": "Connected to {target}. The actions above come from the tools this target announces. Everything is read-only.",
+    "run.flying": "mission in flight…",
+    "run.truncated": "output truncated",
+    "run.redactions": "{n} redaction(s)",
+    "run.audit_title": "chained audit entry of the raidlet",
+    "run.audit": "audit {h}",
+    "run.signed": "signed by {raidlet}",
+    "apply.human": "human approval",
+    "apply.danger": "⚠ danger: the agent applies",
+    "apply.off": "no writes",
+    "st.pending": "pending",
+    "st.approved": "approved",
+    "st.running": "running",
+    "st.done": "applied",
+    "st.failed": "failed",
+    "st.rejected": "rejected",
+    "st.expired": "expired",
+    "ago.s": "{n} s ago",
+    "ago.min": "{n} min ago",
+    "ago.h": "{n} h ago",
+    "ago.d": "{n} d ago",
+    "upd.late": "↑ {v} · {n} to update",
+    "upd.ok": "v{v} · up to date",
+    "upd.late_title": "Behind {v}:\n{list}\n\nraidee upgrade --check",
+    "upd.ok_title": "The whole connected fleet runs {v}.",
+    "ev.connected": "{raidlet} connected",
+    "ev.disconnected": "{raidlet} disconnected",
+    "ev.sent": "{principal} → {target} {script}",
+    "ev.result": "{target} exit={exit} · {ms} ms",
+    "ev.redactions": " · {n} redaction(s)",
+    "ev.failed": "{target} refused: {code}",
+    "ev.proposed": "{principal} proposes a write on {target}",
+    "ev.proposed_danger": " — applied automatically (danger)",
+    "ev.proposed_wait": " — awaiting approval",
+    "ev.approved": "proposal {proposal} approved by {by}",
+    "ev.rejected": "proposal {proposal} rejected by {by}",
+    "ev.done": "write {proposal} on {target} applied",
+    "ev.pfailed": "write {proposal} on {target} failed (exit={exit})",
+    "ev.release": "release {version} published by {by}",
+    "ev.policy": "policy {scope} → {apply} (by {by})",
+    "ev.inherited": "inherited",
+    "f.type": "type",
+    "f.ts": "time",
+    "f.received": "received",
+    "f.principal": "principal",
+    "f.by": "by",
+    "f.raidlet": "raidlet",
+    "f.target": "target",
+    "f.ring": "ring",
+    "f.mission": "mission",
+    "f.proposal": "proposal",
+    "f.apply": "writes",
+    "f.policy": "policy",
+    "f.scope": "scope",
+    "f.exit": "exit code",
+    "f.duration_ms": "duration",
+    "f.redactions": "redactions",
+    "f.code": "error code",
+    "f.message": "message",
+    "f.error": "error",
+    "f.reason": "reason",
+    "f.version": "version",
+    "f.script_sha256": "script sha256",
+    "f.audit_hash": "audit hash",
+    "f.stdout": "standard output",
+    "f.stderr": "error output",
+    "f.audit_seq": "audit #",
+    "f.script": "script",
+  },
+};
+
+/** Langue : choix mémorisé, sinon celle du navigateur (français si elle commence par « fr »). */
+function initialLang() {
+  try {
+    const saved = localStorage.getItem("raidee.lang");
+    if (saved === "fr" || saved === "en") return saved;
+  } catch {
+    /* stockage indisponible : on retombe sur le navigateur */
+  }
+  return String(navigator.language || "").toLowerCase().startsWith("fr") ? "fr" : "en";
+}
+let LANG = initialLang();
+const locale = () => (LANG === "fr" ? "fr-FR" : "en-GB");
+
+/** Texte traduit ; `{nom}` est remplacé par `params.nom` (toujours converti en chaîne). */
+const has = (key) => Object.hasOwn(I18N.fr, key);
+const lookup = (key) => (Object.hasOwn(I18N[LANG], key) ? I18N[LANG][key] : has(key) ? I18N.fr[key] : key);
+function t(key, params = {}) {
+  const s = lookup(key);
+  return s.replace(/\{(\w+)\}/g, (m, k) => (Object.hasOwn(params, k) ? String(params[k]) : m));
+}
+/** Comme `t()`, mais renvoie une liste d'enfants pour `el()` : un paramètre Node reste un nœud
+ *  (ex. `<code>`), le reste devient du TEXTE. Aucune donnée n'est jamais interprétée en HTML. */
+function tn(key, params = {}) {
+  const s = lookup(key);
+  const out = [];
+  let last = 0;
+  for (const m of s.matchAll(/\{(\w+)\}/g)) {
+    if (m.index > last) out.push(s.slice(last, m.index));
+    const v = params[m[1]];
+    out.push(v instanceof Node ? v : v === undefined || v === null ? "" : String(v));
+    last = m.index + m[0].length;
+  }
+  if (last < s.length) out.push(s.slice(last));
+  return out;
+}
+
+/** Textes statiques de index.html : data-i18n (texte), data-i18n-title, -placeholder, -aria. */
+function applyStatic() {
+  document.documentElement.lang = LANG;
+  document.title = t("doc.title");
+  for (const n of document.querySelectorAll("[data-i18n]")) n.textContent = t(n.dataset.i18n);
+  for (const n of document.querySelectorAll("[data-i18n-title]")) n.title = t(n.dataset.i18nTitle);
+  for (const n of document.querySelectorAll("[data-i18n-placeholder]")) n.placeholder = t(n.dataset.i18nPlaceholder);
+  for (const n of document.querySelectorAll("[data-i18n-aria]")) n.setAttribute("aria-label", t(n.dataset.i18nAria));
+  for (const b of document.querySelectorAll(".lang button")) b.setAttribute("aria-pressed", String(b.dataset.lang === LANG));
+}
+
 // ── nature des cibles : couleur, icône, actions rapides suggérées par les capacités ───────────
 // couleurs en hexadécimal : les attributs de présentation SVG n'acceptent pas tous var()
 const KINDS = {
-  node: { label: "nœud", icon: "◧", color: "#7b93ff" },
-  k8s: { label: "kubernetes", icon: "⎈", color: "#a78bfa" },
-  prometheus: { label: "prometheus", icon: "≋", color: "#fb923c" },
-  alertmanager: { label: "alerting", icon: "!", color: "#f472b6" },
-  loki: { label: "loki", icon: "≡", color: "#34d399" },
-  graylog: { label: "graylog", icon: "≡", color: "#2dd4bf" },
+  node: { icon: "◧", color: "#7b93ff" },
+  k8s: { icon: "⎈", color: "#a78bfa" },
+  prometheus: { icon: "≋", color: "#fb923c" },
+  alertmanager: { icon: "!", color: "#f472b6" },
+  loki: { icon: "≡", color: "#34d399" },
+  graylog: { icon: "≡", color: "#2dd4bf" },
 };
-const kind = (k) => KINDS[k] || { label: k || "?", icon: "•", color: "#94a3b8" };
+const kind = (k) => (Object.hasOwn(KINDS, k) ? { ...KINDS[k], label: t(`kind.${k}`) } : { label: k || "?", icon: "•", color: "#94a3b8" });
 
 /** Découverte : les outils annoncés par la cible → des actions rapides prêtes à lancer. */
-function quickActions(t) {
-  const tools = new Set((t.tools || []).map((x) => x.name));
+function quickActions(tg) {
+  const tools = new Set((tg.tools || []).map((x) => x.name));
   const a = [];
-  const add = (tool, cmd, label) => tools.has(tool) && a.push({ cmd, label: label || cmd });
+  const add = (tool, cmd, key) => tools.has(tool) && a.push({ cmd, label: key ? t(key) : cmd });
   add("sysinfo", "sysinfo");
-  add("procs", "procs --sort cpu --limit 15", "procs (top cpu)");
-  add("procs", "procs --sort mem --limit 15", "procs (top mém.)");
+  add("procs", "procs --sort cpu --limit 15", "q.procs_cpu");
+  add("procs", "procs --sort mem --limit 15", "q.procs_mem");
   add("disks", "disks");
-  add("units", "units --failed", "units en échec");
-  add("logs", "logs --since 1h --priority err --lines 50", "journal : erreurs 1 h");
-  add("sockets", "sockets --state listen", "ports en écoute");
-  add("files", "files ls /var/log", "files /var/log");
-  add("k8s", "k8s get pods -A", "pods (tous)");
-  add("k8s", "k8s events -A --warnings", "événements Warning");
-  add("k8s", "k8s get nodes", "nœuds");
-  add("k8s", "k8s top nodes", "top nœuds");
-  add("k8s", "k8s get deployments -A", "déploiements");
-  add("promq", "promq up", "promq up");
-  add("promq", "promq 'count by (job) (up == 0)'", "cibles down");
-  add("alerts", "alerts", "alertes actives");
-  add("alerts", "alerts --silences", "silences");
+  add("units", "units --failed", "q.units_failed");
+  add("logs", "logs --since 1h --priority err --lines 50", "q.logs_err");
+  add("sockets", "sockets --state listen", "q.listen");
+  add("files", "files ls /var/log", "files /var/log"); // pas de clé : t() rend le texte tel quel
+  add("k8s", "k8s get pods -A", "q.pods");
+  add("k8s", "k8s events -A --warnings", "q.events");
+  add("k8s", "k8s get nodes", "q.nodes");
+  add("k8s", "k8s top nodes", "q.top_nodes");
+  add("k8s", "k8s get deployments -A", "q.deployments");
+  add("promq", "promq up");
+  add("promq", "promq 'count by (job) (up == 0)'", "q.down");
+  add("alerts", "alerts", "q.alerts");
+  add("alerts", "alerts --silences", "q.silences");
   if (tools.has("logq")) {
-    if (t.kind === "graylog") a.push({ cmd: 'logq "level:<=3" --since 1h --limit 50', label: "graylog : erreurs 1 h" });
-    else a.push({ cmd: "logq '{job=~\".+\"} |~ \"(?i)error|fatal\"' --since 1h --limit 50", label: "loki : erreurs 1 h" });
+    if (tg.kind === "graylog") a.push({ cmd: 'logq "level:<=3" --since 1h --limit 50', label: t("q.graylog_err") });
+    else a.push({ cmd: "logq '{job=~\".+\"} |~ \"(?i)error|fatal\"' --since 1h --limit 50", label: t("q.loki_err") });
   }
   a.push({ cmd: "tools", label: "tools" });
   return a;
@@ -79,6 +487,9 @@ const S = {
   pos: new Map(), // id de nœud → {x, y}
   particles: [],
   missions: [], // horodatages des missions (débit)
+  scripts: new Map(), // id de mission → script (pour le détail de mission.result / mission.failed)
+  live: "off", // état du flux d'événements : off | on | wait
+  updates: null, // dernière réponse de /api/v1/updates
   view: { x: 0, y: 0, k: 1 },
   history: JSON.parse(sessionStorage.getItem("raidee.history") || "{}"),
 };
@@ -110,7 +521,7 @@ $("login-form").addEventListener("submit", async (e) => {
     $("token").value = "";
     start();
   } catch (err) {
-    showLogin(err instanceof Unauthorized ? "Jeton refusé." : `Serveur injoignable : ${err.message}`);
+    showLogin(err instanceof Unauthorized ? t("login.refused") : t("login.unreachable", { msg: err.message }));
   }
 });
 $("logout").addEventListener("click", () => {
@@ -130,7 +541,7 @@ async function refresh() {
     stats();
     if (S.sel) inspect(S.sel);
   } catch (e) {
-    if (e instanceof Unauthorized) showLogin("Session expirée.");
+    if (e instanceof Unauthorized) showLogin(t("session.expired"));
   }
 }
 function scheduleRefresh() {
@@ -149,9 +560,9 @@ function stats() {
 }
 function rate() {
   const now = Date.now();
-  S.missions = S.missions.filter((t) => now - t < 10 * 60_000);
-  $("st-rate").textContent = String(S.missions.filter((t) => now - t < 60_000).length);
-  const buckets = Array.from({ length: 10 }, (_, i) => S.missions.filter((t) => now - t >= (9 - i) * 60_000 && now - t < (10 - i) * 60_000).length);
+  S.missions = S.missions.filter((ts) => now - ts < 10 * 60_000);
+  $("st-rate").textContent = String(S.missions.filter((ts) => now - ts < 60_000).length);
+  const buckets = Array.from({ length: 10 }, (_, i) => S.missions.filter((ts) => now - ts >= (9 - i) * 60_000 && now - ts < (10 - i) * 60_000).length);
   const max = Math.max(1, ...buckets);
   $("st-spark").querySelector("polyline").setAttribute("points", buckets.map((b, i) => `${(i * 60) / 9},${17 - (b / max) * 15}`).join(" "));
 }
@@ -222,27 +633,27 @@ function draw() {
       sv("circle", { class: "rl-body", r: 22 }),
       sv("circle", { r: 5, fill: r.connected ? (deg ? "#fbbf24" : "#7dd3fc") : "#4a5272" }),
       sv("text", { y: 46, "text-anchor": "middle" }, r.name),
-      sv("text", { class: "sub", y: 60, "text-anchor": "middle" }, r.connected ? `${(r.targets || []).length} cible(s)` : "déconnecté"),
+      sv("text", { class: "sub", y: 60, "text-anchor": "middle" }, r.connected ? t("node.targets", { n: (r.targets || []).length }) : t("state.disconnected")),
     );
     g.addEventListener("click", (e) => (e.stopPropagation(), select({ type: "raidlet", id: r.name })));
-    hover(g, () => [r.name, `${r.status} · ${r.connected ? "connecté" : "déconnecté"}${r.version ? " · v" + r.version : ""}`, deg ? `dégradé : ${r.degraded.join(" ; ")}` : null]);
+    hover(g, () => [r.name, `${r.status} · ${t(r.connected ? "state.connected" : "state.disconnected")}${r.version ? " · v" + r.version : ""}`, deg ? t("tip.degraded", { list: r.degraded.join(" ; ") }) : null]);
     world.append(g);
   }
   // cibles
-  for (const t of S.targets) {
-    const q = S.pos.get(`t:${t.target}`);
+  for (const tg of S.targets) {
+    const q = S.pos.get(`t:${tg.target}`);
     if (!q) continue;
-    const k = kind(t.kind);
+    const k = kind(tg.kind);
     const g = sv(
       "g",
-      { class: "node target" + (S.sel?.type === "target" && S.sel.id === t.target ? " sel" : ""), transform: `translate(${q.x},${q.y})`, "data-id": `t:${t.target}`, tabindex: 0 },
+      { class: "node target" + (S.sel?.type === "target" && S.sel.id === tg.target ? " sel" : ""), transform: `translate(${q.x},${q.y})`, "data-id": `t:${tg.target}`, tabindex: 0 },
       sv("circle", { class: "tg-body", r: 15, stroke: k.color }),
       sv("text", { class: "tg-icon", fill: k.color, y: 0.5 }, k.icon),
-      sv("text", { class: "sub", y: 30, "text-anchor": "middle" }, t.target),
+      sv("text", { class: "sub", y: 30, "text-anchor": "middle" }, tg.target),
     );
-    g.addEventListener("click", (e) => (e.stopPropagation(), select({ type: "target", id: t.target })));
-    g.addEventListener("dblclick", (e) => (e.stopPropagation(), jackIn(t.target)));
-    hover(g, () => [t.target, `${k.label} · via ${t.raidlet}`, `outils : ${(t.tools || []).map((x) => x.name).join(", ") || "—"}`, "double-clic : jack-in"]);
+    g.addEventListener("click", (e) => (e.stopPropagation(), select({ type: "target", id: tg.target })));
+    g.addEventListener("dblclick", (e) => (e.stopPropagation(), jackIn(tg.target)));
+    hover(g, () => [tg.target, t("via", { kind: kind(tg.kind).label, raidlet: tg.raidlet }), t("tip.tools", { list: (tg.tools || []).map((x) => x.name).join(", ") || "—" }), t("tip.dblclick")]);
     world.append(g);
   }
   const pl = sv("g", { id: "particles" });
@@ -255,11 +666,12 @@ function legend() {
   const kinds = [...new Set(S.targets.map((t) => t.kind))];
   $("legend").replaceChildren(
     ...kinds.map((k) => el("span", {}, el("i", { style: `background:${kind(k).color}` }), kind(k).label)),
-    el("span", {}, el("i", { style: "background:#34d399" }), "connecté"),
-    el("span", {}, el("i", { style: "background:#fbbf24" }), "dégradé"),
-    el("span", {}, el("i", { style: "background:#f87171" }), "déconnecté"),
+    el("span", {}, el("i", { style: "background:#34d399" }), t("state.connected")),
+    el("span", {}, el("i", { style: "background:#fbbf24" }), t("state.degraded")),
+    el("span", {}, el("i", { style: "background:#f87171" }), t("state.disconnected")),
   );
 }
+
 
 // ── infobulle ────────────────────────────────────────────────────────────────────────────────
 const tip = $("tooltip");
@@ -363,17 +775,22 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 
+
 // ── flux d'événements (fetch + lecture SSE : EventSource ne sait pas porter le jeton) ────────
 let streamBackoff = 1000;
+function setLive(state) {
+  S.live = state;
+  $("live").className = `live ${state}`;
+  $("live").querySelector("b").textContent = t(`live.${state}`);
+}
 async function stream() {
-  const live = $("live");
   try {
     const r = await fetch("/api/v1/events", { headers: { authorization: `Bearer ${S.token}` } });
-    if (r.status === 401) return showLogin("Session expirée.");
+    if (r.status === 401) return showLogin(t("session.expired"));
     if (!r.ok || !r.body) throw new Error(`HTTP ${r.status}`);
-    live.className = "live on";
-    live.querySelector("b").textContent = "en direct";
+    setLive("on");
     streamBackoff = 1000;
+    await loadHistory();
     const reader = r.body.getReader();
     const dec = new TextDecoder();
     let buf = "";
@@ -398,27 +815,30 @@ async function stream() {
   } catch {
     /* coupure : on retente */
   }
-  live.className = "live wait";
-  live.querySelector("b").textContent = "reconnexion…";
+  setLive("wait");
   setTimeout(stream, streamBackoff);
   streamBackoff = Math.min(streamBackoff * 2, 15000);
 }
 
+/** Effets de bord d'un événement (constellation, compteurs, inbox), puis une ligne d'activité. */
 function onEvent(ev) {
+  if (!ev || typeof ev !== "object") return;
+  const hk = historyKey(ev);
+  if (hk && seenHistory.has(hk)) return;
   switch (ev.type) {
     case "raidlet.connected":
-      feed("●", "ok", [el("code", {}, ev.raidlet), " s'est connecté"]);
-      scheduleRefresh();
-      break;
     case "raidlet.disconnected":
-      feed("○", "err", [el("code", {}, ev.raidlet), " déconnecté"]);
       scheduleRefresh();
       break;
     case "mission.sent":
       S.missions.push(Date.now());
       rate();
       emitParticle(["core", `r:${ev.raidlet}`, `t:${ev.target}`], "#7dd3fc", 850);
-      feed("▲", "ray", [el("code", {}, ev.principal), " → ", el("code", {}, ev.target), " ", ev.script]);
+      // le script n'arrive qu'avec mission.sent : on le garde pour le détail du résultat
+      if (ev.mission && typeof ev.script === "string") {
+        S.scripts.set(ev.mission, ev.script);
+        if (S.scripts.size > 200) S.scripts.delete(S.scripts.keys().next().value);
+      }
       break;
     case "mission.result": {
       const ok = ev.exit === 0;
@@ -426,15 +846,12 @@ function onEvent(ev) {
         emitParticle([`t:${ev.target}`, `r:${ev.raidlet}`, "core"], ok ? "#34d399" : "#fbbf24", 850);
         flash(`t:${ev.target}`);
       }, 50);
-      feed(ok ? "✓" : "!", ok ? "ok" : "warn", [el("code", {}, ev.target), ` exit=${ev.exit} · ${ev.duration_ms} ms`, ev.redactions ? ` · ${ev.redactions} caviardage(s)` : ""]);
       break;
     }
     case "mission.failed":
       emitParticle([`r:${ev.raidlet}`, "core"], "#f87171", 700);
-      feed("✗", "err", [el("code", {}, ev.target), ` refusée : ${ev.code}`]);
       break;
     case "proposal.created":
-      feed("⟁", "warn", [el("code", {}, ev.principal), " propose une écriture sur ", el("code", {}, ev.target), ev.apply === "danger" ? " — appliquée d'office (danger)" : " — en attente de validation"]);
       if (ev.apply !== "danger") {
         $("inbox-n").classList.remove("pulse");
         void $("inbox-n").offsetWidth;
@@ -443,38 +860,198 @@ function onEvent(ev) {
       loadInbox();
       break;
     case "proposal.approved":
-      feed("✓", "ray", ["proposition ", el("code", {}, ev.proposal), " approuvée par ", el("code", {}, ev.by)]);
-      loadInbox();
-      break;
     case "proposal.rejected":
-      feed("✗", "err", ["proposition ", el("code", {}, ev.proposal), " refusée par ", el("code", {}, ev.by)]);
-      loadInbox();
-      break;
     case "proposal.done":
     case "proposal.failed":
-      feed(ev.type === "proposal.done" ? "✓" : "!", ev.type === "proposal.done" ? "ok" : "err", ["écriture ", el("code", {}, ev.proposal), " sur ", el("code", {}, ev.target), ev.type === "proposal.done" ? " appliquée" : ` en échec (exit=${ev.exit ?? "?"})`]);
       loadInbox();
       break;
     case "release.published":
-      feed("↑", "ray", ["release ", el("code", {}, ev.version), ` publiée par ${ev.by}`]);
       loadUpdates();
       break;
     case "policy.set":
-      feed("⚙", ev.apply === "danger" ? "err" : "ray", ["politique ", el("code", {}, ev.scope), ` → ${ev.apply || "héritée"} (par ${ev.by})`]);
       scheduleRefresh();
       break;
     case "lagged":
       scheduleRefresh();
       loadInbox();
-      break;
+      return;
+  }
+  feed(ev);
+}
+
+/** Résumé d'une ligne d'activité, dans la langue courante (null : type non affiché). */
+function summarize(ev) {
+  const code = (v) => el("code", {}, v);
+  switch (ev.type) {
+    case "raidlet.connected":
+      return { icon: "●", cls: "ok", parts: tn("ev.connected", { raidlet: code(ev.raidlet) }) };
+    case "raidlet.disconnected":
+      return { icon: "○", cls: "err", parts: tn("ev.disconnected", { raidlet: code(ev.raidlet) }) };
+    case "mission.sent":
+      return { icon: "▲", cls: "ray", parts: tn("ev.sent", { principal: code(ev.principal), target: code(ev.target), script: ev.script }) };
+    case "mission.result": {
+      const ok = ev.exit === 0;
+      return { icon: ok ? "✓" : "!", cls: ok ? "ok" : "warn", parts: [...tn("ev.result", { target: code(ev.target), exit: ev.exit, ms: ev.duration_ms }), ev.redactions ? t("ev.redactions", { n: ev.redactions }) : ""] };
+    }
+    case "mission.failed":
+      return { icon: "✗", cls: "err", parts: tn("ev.failed", { target: code(ev.target), code: ev.code }) };
+    case "proposal.created":
+      return { icon: "⟁", cls: "warn", parts: [...tn("ev.proposed", { principal: code(ev.principal), target: code(ev.target) }), t(ev.apply === "danger" ? "ev.proposed_danger" : "ev.proposed_wait")] };
+    case "proposal.approved":
+      return { icon: "✓", cls: "ray", parts: tn("ev.approved", { proposal: code(ev.proposal), by: code(ev.by) }) };
+    case "proposal.rejected":
+      return { icon: "✗", cls: "err", parts: tn("ev.rejected", { proposal: code(ev.proposal), by: code(ev.by) }) };
+    case "proposal.done":
+      return { icon: "✓", cls: "ok", parts: tn("ev.done", { proposal: code(ev.proposal), target: code(ev.target) }) };
+    case "proposal.failed":
+      return { icon: "!", cls: "err", parts: tn("ev.pfailed", { proposal: code(ev.proposal), target: code(ev.target), exit: ev.exit ?? "?" }) };
+    case "release.published":
+      return { icon: "↑", cls: "ray", parts: tn("ev.release", { version: code(ev.version), by: ev.by }) };
+    case "policy.set":
+      return { icon: "⚙", cls: ev.apply === "danger" ? "err" : "ray", parts: tn("ev.policy", { scope: code(ev.scope), apply: ev.apply || t("ev.inherited"), by: ev.by }) };
+    default:
+      return null;
   }
 }
 
-function feed(icon, cls, parts) {
-  const li = el("li", {}, el("span", { class: `ic ${cls}` }, icon), el("span", { class: "ev" }, ...parts), el("time", {}, new Date().toLocaleTimeString("fr-FR")));
+// ── détail d'une ligne d'activité : tout l'événement, rendu générique en TEXTE ──────────────
+// Ordre d'affichage des champs connus ; les autres suivent par ordre alphabétique, sous leur nom brut.
+const EV_FIELDS = ["type", "ts", "principal", "by", "raidlet", "target", "ring", "mission", "proposal", "apply", "policy", "scope", "exit", "duration_ms", "redactions", "code", "message", "error", "reason", "version", "script_sha256", "audit_seq", "audit_hash", "script"];
+// champs internes au fil, jamais affichés
+const EV_HIDDEN = new Set(["history"]);
+function fieldValue(k, v) {
+  if (k === "ts" && typeof v === "number") return new Date(v).toLocaleString(locale());
+  if (k === "duration_ms" && typeof v === "number") return `${v} ms`;
+  if (k === "apply" && typeof v === "string" && has(`apply.${v}`)) return `${v} · ${t(`apply.${v}`)}`;
+  if (typeof v === "object") return JSON.stringify(v, null, 2);
+  return String(v);
+}
+function eventDetail(item) {
+  const data = { ...item.ev };
+  // mission.result / mission.failed ne portent pas le script : on reprend celui de mission.sent
+  if ((data.script === undefined || data.script === null) && data.mission && S.scripts.has(data.mission)) data.script = S.scripts.get(data.mission);
+  const keys = [...EV_FIELDS.filter((k) => Object.hasOwn(data, k)), ...Object.keys(data).filter((k) => !EV_FIELDS.includes(k) && !EV_HIDDEN.has(k)).sort()];
+  const dl = el("dl", { class: "kv" });
+  const blocks = [];
+  if (typeof data.ts !== "number") dl.append(el("dt", {}, t("f.received")), el("dd", {}, new Date(item.at).toLocaleString(locale())));
+  for (const k of keys) {
+    const v = data[k];
+    if (v === null || v === undefined || v === "" || (Array.isArray(v) && !v.length)) continue;
+    const label = has(`f.${k}`) ? t(`f.${k}`) : k;
+    const text = fieldValue(k, v);
+    if (k === "script" || typeof v === "object" || text.includes("\n")) {
+      blocks.push(el("div", { class: "sec" }, label), el("pre", { class: "ev-pre" }, text));
+      // le flux SSE (lisible par tout utilisateur authentifié) coupe le script à 200 caractères,
+      // à dessein : le script complet n'est que dans l'audit, réservé aux admins
+      if (k === "script" && [...text].length === 200) blocks.push(el("p", { class: "ev-note" }, t("feed.script_cut")));
+    } else dl.append(el("dt", {}, label), el("dd", {}, text));
+  }
+  // sortie enregistrée (ADR 0019) : à la demande, lisible par un admin ou l'auteur de la mission
+  if (data.type === "mission.result" && typeof data.mission === "string") {
+    const box = el("div", { class: "ev-output" });
+    const btn = el("button", { class: "btn small", type: "button" }, t("feed.output"));
+    btn.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      btn.disabled = true;
+      box.replaceChildren(el("p", { class: "muted small" }, t("feed.output_loading")));
+      try {
+        const o = await api(`/api/v1/missions/${encodeURIComponent(data.mission)}`);
+        const parts = [];
+        for (const k of ["stdout", "stderr"]) {
+          if (typeof o[k] === "string" && o[k] !== "") parts.push(el("div", { class: "sec" }, t(`f.${k}`)), el("pre", { class: "ev-pre" }, o[k]));
+        }
+        if (o.truncated) parts.push(el("p", { class: "ev-note" }, t("feed.output_truncated")));
+        box.replaceChildren(...(parts.length ? parts : [el("p", { class: "muted small" }, "∅")]));
+        btn.remove();
+      } catch (err) {
+        if (err instanceof Unauthorized) return showLogin(t("session.expired"));
+        box.replaceChildren(el("p", { class: "ev-note" }, String(err.message || err)));
+        btn.disabled = false;
+      }
+    });
+    blocks.push(btn, box);
+  }
+  return el("div", { class: "ev-detail" }, dl, ...blocks);
+}
+
+/** Recharge le fil depuis l'audit (ADR 0019), pour qu'il ne reparte pas de zéro à chaque ouverture. */
+const seenHistory = new Set();
+function historyKey(ev) {
+  const id = ev.mission || ev.proposal || "";
+  return id ? `${ev.type}|${id}` : "";
+}
+async function loadHistory() {
+  let evs;
+  try {
+    evs = await api(`/api/v1/events/history?limit=${FEED_MAX}`);
+  } catch {
+    return; // pas d'historique : le direct suffit
+  }
+  if (!Array.isArray(evs)) return;
+  $("feed").replaceChildren();
+  for (const ev of evs) {
+    if (!ev || typeof ev !== "object") continue;
+    if (ev.type === "mission.sent" && ev.mission && typeof ev.script === "string") S.scripts.set(ev.mission, ev.script);
+    const k = historyKey(ev);
+    if (k) seenHistory.add(k);
+    feed(ev);
+  }
+}
+
+const FEED_MAX = 40;
+function feed(ev) {
+  if (!summarize(ev)) return;
+  const li = el("li");
+  li._item = { ev, at: Date.now(), open: false };
+  renderFeedItem(li);
   const ol = $("feed");
   ol.prepend(li);
-  while (ol.children.length > 40) ol.lastChild.remove();
+  // on purge les plus anciennes, en épargnant celles qu'on est en train de lire
+  while (ol.children.length > FEED_MAX) {
+    const victim = [...ol.children].reverse().find((x) => !x._item?.open) || ol.lastChild;
+    victim.remove();
+  }
+}
+function renderFeedItem(li) {
+  const it = li._item;
+  const s = summarize(it.ev);
+  if (!s) return;
+  const when = new Date(typeof it.ev.ts === "number" ? it.ev.ts : it.at);
+  const toggle = () => toggleFeedItem(li);
+  const row = el(
+    "div",
+    {
+      class: "fe-row",
+      role: "button",
+      tabindex: 0,
+      "aria-expanded": String(it.open),
+      title: t("feed.toggle"),
+      onclick: toggle,
+      onkeydown: (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          toggle();
+        }
+      },
+    },
+    el("span", { class: "caret", "aria-hidden": "true" }, it.open ? "▾" : "▸"),
+    el("span", { class: `ic ${s.cls}` }, s.icon),
+    el("span", { class: "ev" }, ...s.parts),
+    el("time", {}, when.toLocaleTimeString(locale())),
+  );
+  li.classList.toggle("open", it.open);
+  if (it.open) li.replaceChildren(row, eventDetail(it));
+  else li.replaceChildren(row);
+}
+function toggleFeedItem(li) {
+  li._item.open = !li._item.open;
+  renderFeedItem(li);
+  li.querySelector(".fe-row")?.focus({ preventScroll: true });
+  document.querySelector(".feed").classList.toggle("has-open", !!$("feed").querySelector("li.open"));
+  if (li._item.open) li.scrollIntoView({ block: "nearest" });
+}
+function rerenderFeed() {
+  for (const li of $("feed").children) if (li._item) renderFeedItem(li);
 }
 
 document.querySelector(".feed .panel-h").addEventListener("click", () => document.querySelector(".feed").classList.toggle("folded"));
@@ -490,74 +1067,77 @@ function inspect(sel) {
   // replaceChildren() écrirait « null » pour un enfant absent : on filtre
   const box = { replaceChildren: (...k) => raw.replaceChildren(...k.flat().filter((x) => x !== null && x !== undefined && x !== false)) };
   if (!sel) {
-    box.replaceChildren(el("div", { class: "empty" }, el("div", { class: "empty-orbit" }, el("i"), el("i"), el("i")), el("p", {}, "Choisissez un raidlet ou une cible dans la constellation."), el("p", { class: "muted small" }, "Chaque raidlet annonce ses capacités ; raidee en déduit ce que vous pouvez explorer.")));
+    box.replaceChildren(el("div", { class: "empty" }, el("div", { class: "empty-orbit" }, el("i"), el("i"), el("i")), el("p", {}, t("ins.empty1")), el("p", { class: "muted small" }, t("ins.empty2"))));
     return;
   }
   if (sel.type === "raidlet") {
     const r = S.raidlets.find((x) => x.name === sel.id);
     if (!r) return inspect(null);
-    const ts = S.targets.filter((t) => t.raidlet === r.name);
-    const status = r.connected ? ((r.degraded || []).length ? ["dégradé", "warn"] : ["connecté", "ok"]) : ["déconnecté", "err"];
+    const ts = S.targets.filter((x) => x.raidlet === r.name);
+    const status = r.connected ? ((r.degraded || []).length ? [t("state.degraded"), "warn"] : [t("state.connected"), "ok"]) : [t("state.disconnected"), "err"];
     box.replaceChildren(
       el("div", { class: "ins-h" }, el("h2", {}, r.name), el("span", { class: `badge ${status[1]}` }, status[0])),
-      el("p", { class: "muted small" }, "raidlet · démon en lecture seule près des cibles"),
+      el("p", { class: "muted small" }, t("ins.raidlet_sub")),
       el(
         "dl",
         { class: "kv" },
-        el("dt", {}, "enrôlement"), el("dd", {}, r.status),
-        el("dt", {}, "groupe"), el("dd", {}, r.group || "default"),
-        el("dt", {}, "écritures"), el("dd", {}, applyBadge(r.apply), el("span", { class: "muted small" }, ` (${r.apply_from || "défaut"})`)),
-        el("dt", {}, "version"), el("dd", {}, r.version || "—"),
-        el("dt", {}, "vu"), el("dd", {}, r.last_seen ? new Date(r.last_seen * 1000).toLocaleString("fr-FR") : "—"),
-        el("dt", {}, "cibles"), el("dd", {}, String(ts.length)),
+        el("dt", {}, t("ins.enrollment")), el("dd", {}, r.status),
+        el("dt", {}, t("ins.group")), el("dd", {}, r.group || "default"),
+        el("dt", {}, t("ins.writes")), el("dd", {}, applyBadge(r.apply), el("span", { class: "muted small" }, ` (${r.apply_from || t("ins.default")})`)),
+        el("dt", {}, t("ins.version")), el("dd", {}, r.version || "—"),
+        el("dt", {}, t("ins.seen")), el("dd", {}, r.last_seen ? new Date(r.last_seen * 1000).toLocaleString(locale()) : "—"),
+        el("dt", {}, t("ins.targets")), el("dd", {}, String(ts.length)),
       ),
       ...(r.degraded || []).map((d) => el("div", { class: "degr" }, "! ", d)),
-      el("div", { class: "sec" }, "Cibles"),
+      el("div", { class: "sec" }, t("ins.sec_targets")),
       ...ts.map(targetCard),
-      ts.length ? null : el("p", { class: "muted small" }, r.connected ? "Aucune cible annoncée." : "Raidlet déconnecté : ses cibles réapparaîtront à sa reconnexion."),
+      ts.length ? null : el("p", { class: "muted small" }, r.connected ? t("ins.no_targets") : t("ins.rl_down")),
     );
   } else {
-    const t = S.targets.find((x) => x.target === sel.id);
-    if (!t) return inspect(null);
-    const k = kind(t.kind);
+    const tg = S.targets.find((x) => x.target === sel.id);
+    if (!tg) return inspect(null);
+    const k = kind(tg.kind);
     box.replaceChildren(
-      el("div", { class: "ins-h" }, el("span", { class: "ico", style: `color:${k.color}` }, k.icon), el("h2", {}, t.target), el("span", { class: "badge", style: `color:${k.color}` }, k.label)),
-      el("p", { class: "muted small" }, "cible servie par ", el("a", { href: "#", class: "ray", onclick: (e) => (e.preventDefault(), select({ type: "raidlet", id: t.raidlet })) }, t.raidlet)),
-      el("dl", { class: "kv" }, el("dt", {}, "groupe"), el("dd", {}, t.group || "default"), el("dt", {}, "écritures"), el("dd", {}, applyBadge(t.apply || "off"))),
-      t.apply === "danger" ? el("div", { class: "note-danger" }, "Mode danger : un agent applique lui-même ses propositions sur cette cible, sans validation humaine.") : null,
-      el("div", { class: "sec" }, "Capacités"),
-      el("div", { class: "chips" }, ...(t.caps || []).map((c) => el("span", { class: "chip cap" }, c))),
-      el("div", { class: "sec" }, "Outils découverts"),
-      ...(t.tools || []).map((x) => el("div", { class: "tcard" }, el("span", { class: "ico", style: `background:rgba(76,111,255,.12);color:${k.color}` }, x.name.slice(0, 2)), el("div", {}, el("div", { class: "tn" }, x.name), el("div", { class: "tk" }, x.summary)), el("button", { class: "btn small", type: "button", onclick: () => jackIn(t.target, `${x.name} --help`) }, "aide"))),
-      el("div", { style: "margin-top:14px" }, el("button", { class: "btn primary", type: "button", onclick: () => jackIn(t.target) }, "⌁ Jack-in")),
+      el("div", { class: "ins-h" }, el("span", { class: "ico", style: `color:${k.color}` }, k.icon), el("h2", {}, tg.target), el("span", { class: "badge", style: `color:${k.color}` }, k.label)),
+      el("p", { class: "muted small" }, ...tn("ins.served_by", { raidlet: el("a", { href: "#", class: "ray", onclick: (e) => (e.preventDefault(), select({ type: "raidlet", id: tg.raidlet })) }, tg.raidlet) })),
+      el("dl", { class: "kv" }, el("dt", {}, t("ins.group")), el("dd", {}, tg.group || "default"), el("dt", {}, t("ins.writes")), el("dd", {}, applyBadge(tg.apply || "off"))),
+      tg.apply === "danger" ? el("div", { class: "note-danger" }, t("ins.danger")) : null,
+      el("div", { class: "sec" }, t("ins.caps")),
+      el("div", { class: "chips" }, ...(tg.caps || []).map((c) => el("span", { class: "chip cap" }, c))),
+      el("div", { class: "sec" }, t("ins.tools")),
+      ...(tg.tools || []).map((x) => el("div", { class: "tcard" }, el("span", { class: "ico", style: `background:rgba(76,111,255,.12);color:${k.color}` }, x.name.slice(0, 2)), el("div", {}, el("div", { class: "tn" }, x.name), el("div", { class: "tk" }, x.summary)), el("button", { class: "btn small", type: "button", onclick: () => jackIn(tg.target, `${x.name} --help`) }, t("ins.help")))),
+      el("div", { style: "margin-top:14px" }, el("button", { class: "btn primary", type: "button", onclick: () => jackIn(tg.target) }, t("ins.jackin"))),
     );
   }
 }
-function targetCard(t) {
-  const k = kind(t.kind);
+function targetCard(tg) {
+  const k = kind(tg.kind);
   return el(
     "div",
     { class: "tcard" },
     el("span", { class: "ico", style: `background:rgba(255,255,255,.04);color:${k.color};border:1px solid ${k.color}` }, k.icon),
-    el("div", {}, el("div", { class: "tn" }, t.target), el("div", { class: "tk" }, `${k.label} · ${(t.tools || []).map((x) => x.name).join(", ")}`)),
-    el("button", { class: "btn small", type: "button", onclick: () => jackIn(t.target) }, "⌁ jack-in"),
+    el("div", {}, el("div", { class: "tn" }, tg.target), el("div", { class: "tk" }, `${k.label} · ${(tg.tools || []).map((x) => x.name).join(", ")}`)),
+    el("button", { class: "btn small", type: "button", onclick: () => jackIn(tg.target) }, t("card.jackin")),
   );
 }
 
 // ── jack-in : une console attachée à une cible ───────────────────────────────────────────────
-function jackIn(target, prefill) {
-  const t = S.targets.find((x) => x.target === target);
-  if (!t) return;
-  S.console = target;
-  const k = kind(t.kind);
-  $("console").hidden = false;
-  $("c-target").textContent = target;
+function renderConsoleHead(tg) {
+  const k = kind(tg.kind);
+  $("c-target").textContent = tg.target;
   $("c-target").style.color = k.color;
-  $("c-meta").textContent = `${k.label} · via ${t.raidlet}`;
-  $("c-caps").replaceChildren(...(t.caps || []).map((c) => el("span", { class: "chip cap" }, c)));
-  $("c-quick").replaceChildren(...quickActions(t).map((a) => el("button", { type: "button", title: a.cmd, onclick: () => runCmd(a.cmd) }, a.label)));
-  $("c-prompt").textContent = `${target}$`;
-  $("c-out").replaceChildren(el("div", { class: "muted small" }, `Connecté à ${target}. Les actions ci-dessus viennent des outils que cette cible annonce. Tout est en lecture seule.`));
+  $("c-meta").textContent = t("via", { kind: k.label, raidlet: tg.raidlet });
+  $("c-caps").replaceChildren(...(tg.caps || []).map((c) => el("span", { class: "chip cap" }, c)));
+  $("c-quick").replaceChildren(...quickActions(tg).map((a) => el("button", { type: "button", title: a.cmd, onclick: () => runCmd(a.cmd) }, a.label)));
+  $("c-prompt").textContent = `${tg.target}$`;
+}
+function jackIn(target, prefill) {
+  const tg = S.targets.find((x) => x.target === target);
+  if (!tg) return;
+  S.console = target;
+  $("console").hidden = false;
+  renderConsoleHead(tg);
+  $("c-out").replaceChildren(el("div", { class: "muted small" }, t("c.connected", { target })));
   $("c-input").value = prefill || "";
   $("c-input").focus();
   hist = { list: S.history[target] || [], i: -1 };
@@ -582,8 +1162,8 @@ $("c-input").addEventListener("keydown", (e) => {
     inp.value = hist.i < 0 ? "" : hist.list[hist.list.length - 1 - hist.i];
   } else if (e.key === "Tab") {
     e.preventDefault();
-    const t = S.targets.find((x) => x.target === S.console);
-    const words = [...(t?.tools || []).map((x) => x.name), ...COMMON];
+    const tg = S.targets.find((x) => x.target === S.console);
+    const words = [...(tg?.tools || []).map((x) => x.name), ...COMMON];
     const m = /(^|\|\s*)([\w-]*)$/.exec(inp.value);
     if (m) {
       const c = words.filter((w) => w.startsWith(m[2]));
@@ -611,7 +1191,7 @@ async function runCmd(cmd) {
   sessionStorage.setItem("raidee.history", JSON.stringify(S.history));
   hist = { list, i: -1 };
   const out = $("c-out");
-  const flying = el("div", { class: "flying small" }, "mission en vol…");
+  const flying = el("div", { class: "flying small" }, t("run.flying"));
   const block = el("div", { class: "run" }, el("div", { class: "run-cmd", "data-prompt": `${target}$ ` }, cmd), flying);
   out.append(block);
   out.scrollTop = out.scrollHeight;
@@ -626,15 +1206,15 @@ async function runCmd(cmd) {
         { class: "run-foot" },
         el("span", { class: r.exit === 0 ? "ok" : "err" }, r.exit === 0 ? "✓ exit 0" : `✗ exit ${r.exit}`),
         el("span", {}, `${r.duration_ms} ms`),
-        r.truncated ? el("span", { class: "warn" }, "sortie tronquée") : null,
-        r.redactions ? el("span", { class: "warn" }, `${r.redactions} caviardage(s)`) : null,
-        el("span", { title: "entrée d'audit chaînée du raidlet" }, `audit ${String(r.audit_hash || "").slice(0, 12)}`),
-        el("span", {}, `signé par ${r.raidlet}`),
+        r.truncated ? el("span", { class: "warn" }, t("run.truncated")) : null,
+        r.redactions ? el("span", { class: "warn" }, t("run.redactions", { n: r.redactions })) : null,
+        el("span", { title: t("run.audit_title") }, t("run.audit", { h: String(r.audit_hash || "").slice(0, 12) })),
+        el("span", {}, t("run.signed", { raidlet: r.raidlet })),
       ),
     );
   } catch (err) {
     flying.remove();
-    if (err instanceof Unauthorized) return showLogin("Session expirée.");
+    if (err instanceof Unauthorized) return showLogin(t("session.expired"));
     block.append(el("pre", { class: "stderr" }, err.message));
   }
   out.scrollTop = out.scrollHeight;
@@ -642,14 +1222,13 @@ async function runCmd(cmd) {
 
 // ── inbox : actions en écriture proposées, validation humaine ────────────────────────────────
 S.inbox = { filter: "pending", list: [], sel: null, armed: null, armTimer: null };
-const APPLY = { human: "validation humaine", danger: "⚠ danger : l'agent applique", off: "aucune écriture" };
 function applyBadge(m) {
-  return el("span", { class: `apply ${m || "off"}` }, APPLY[m] || m || "aucune écriture");
+  return el("span", { class: `apply ${m || "off"}` }, has(`apply.${m}`) ? t(`apply.${m}`) : m || t("apply.off"));
 }
-const ST = { pending: "en attente", approved: "approuvée", running: "en cours", done: "appliquée", failed: "échec", rejected: "refusée", expired: "expirée" };
-function ago(t) {
-  const s = Math.max(0, Math.round(Date.now() / 1000 - t));
-  return s < 60 ? `il y a ${s} s` : s < 3600 ? `il y a ${Math.round(s / 60)} min` : s < 86400 ? `il y a ${Math.round(s / 3600)} h` : `il y a ${Math.round(s / 86400)} j`;
+const stLabel = (s) => (has(`st.${s}`) ? t(`st.${s}`) : s);
+function ago(ts) {
+  const s = Math.max(0, Math.round(Date.now() / 1000 - ts));
+  return s < 60 ? t("ago.s", { n: s }) : s < 3600 ? t("ago.min", { n: Math.round(s / 60) }) : s < 86400 ? t("ago.h", { n: Math.round(s / 3600) }) : t("ago.d", { n: Math.round(s / 86400) });
 }
 async function loadInbox() {
   try {
@@ -660,7 +1239,7 @@ async function loadInbox() {
     S.inbox.list = S.inbox.filter === "pending" ? pending : await api("/api/v1/proposals?limit=100");
     renderInbox();
   } catch (e) {
-    if (e instanceof Unauthorized) showLogin("Session expirée.");
+    if (e instanceof Unauthorized) showLogin(t("session.expired"));
   }
 }
 function renderInbox() {
@@ -672,59 +1251,59 @@ function renderInbox() {
       el(
         "li",
         { class: p.id === S.inbox.sel ? "on" : "", onclick: () => ((S.inbox.sel = p.id), disarm(), renderInbox()) },
-        el("div", { class: "l1" }, el("span", { class: `st ${p.status}` }, ST[p.status] || p.status), el("b", {}, p.target), el("span", { class: "muted" }, p.id)),
+        el("div", { class: "l1" }, el("span", { class: `st ${p.status}` }, stLabel(p.status)), el("b", {}, p.target), el("span", { class: "muted" }, p.id)),
         el("div", { class: "l2" }, (p.reason || "").split("\n")[0]),
         el("div", { class: "l3" }, `${p.proposed_by} · ${ago(p.created)}`),
       ),
     ),
   );
-  if (!list.length) $("inbox-list").append(el("li", { class: "muted small" }, S.inbox.filter === "pending" ? "Rien en attente." : "Aucune proposition."));
+  if (!list.length) $("inbox-list").append(el("li", { class: "muted small" }, S.inbox.filter === "pending" ? t("inbox.none_pending") : t("inbox.none")));
   renderDetail(list.find((p) => p.id === S.inbox.sel));
 }
 function renderDetail(p) {
   const box = $("inbox-detail");
-  if (!p) return box.replaceChildren(el("p", { class: "muted" }, "Sélectionnez une proposition."));
+  if (!p) return box.replaceChildren(el("p", { class: "muted" }, t("inbox.select")));
   const role = S.me?.role || "viewer";
   const canDecide = role === "approver" || role === "admin";
   const own = S.me?.name === p.proposed_by;
-  const target = S.targets.find((t) => t.target === p.target);
+  const target = S.targets.find((x) => x.target === p.target);
   const parts = [
-    el("div", { class: "ins-h" }, el("h3", {}, p.target), el("span", { class: `st ${p.status}` }, ST[p.status] || p.status), target ? applyBadge(target.apply) : null),
-    el("p", { class: "muted small" }, `${p.id} · proposée par ${p.proposed_by} ${ago(p.created)} · raidlet ${p.raidlet}`, p.decided_by ? ` · décidée par ${p.decided_by}` : "", p.note ? ` · « ${p.note} »` : ""),
-    el("div", { class: "sec" }, "Motif"),
+    el("div", { class: "ins-h" }, el("h3", {}, p.target), el("span", { class: `st ${p.status}` }, stLabel(p.status)), target ? applyBadge(target.apply) : null),
+    el("p", { class: "muted small" }, t("inbox.meta", { id: p.id, by: p.proposed_by, ago: ago(p.created), raidlet: p.raidlet }), p.decided_by ? t("inbox.decided", { by: p.decided_by }) : "", p.note ? t("inbox.note", { note: p.note }) : ""),
+    el("div", { class: "sec" }, t("inbox.reason")),
     el("p", { class: "txt" }, p.reason || "—"),
-    p.risk ? el("div", { class: "sec" }, "Risque") : null,
+    p.risk ? el("div", { class: "sec" }, t("inbox.risk")) : null,
     p.risk ? el("p", { class: "txt" }, p.risk) : null,
-    p.rollback ? el("div", { class: "sec" }, "Retour arrière") : null,
+    p.rollback ? el("div", { class: "sec" }, t("inbox.rollback")) : null,
     p.rollback ? el("p", { class: "txt" }, p.rollback) : null,
-    el("div", { class: "script-h" }, el("span", {}, "SCRIPT EXÉCUTÉ EN ROOT"), el("span", {}, `sha256 ${p.script_sha256.slice(0, 16)}…`)),
+    el("div", { class: "script-h" }, el("span", {}, t("inbox.script")), el("span", {}, `sha256 ${p.script_sha256.slice(0, 16)}…`)),
     el("pre", { class: "script" }, p.script),
   ];
   if (p.result) {
-    if (p.result.error) parts.push(el("div", { class: "sec" }, "Échec"), el("pre", { class: "stderr" }, `${p.result.error.code} : ${p.result.error.message}`));
+    if (p.result.error) parts.push(el("div", { class: "sec" }, t("inbox.failure")), el("pre", { class: "stderr" }, `${p.result.error.code} : ${p.result.error.message}`));
     else {
-      parts.push(el("div", { class: "sec" }, `Résultat · exit=${p.result.exit} · ${p.result.duration_ms} ms`));
+      parts.push(el("div", { class: "sec" }, t("inbox.result", { exit: p.result.exit, ms: p.result.duration_ms })));
       if (p.result.stdout) parts.push(el("pre", { class: "c-out" }, p.result.stdout));
       if (p.result.stderr) parts.push(el("pre", { class: "c-out stderr" }, p.result.stderr));
     }
   }
   if (p.status === "pending") {
-    if (!canDecide) parts.push(el("p", { class: "muted small" }, `Votre rôle (${role}) ne permet pas de décider : il faut approver ou admin.`));
+    if (!canDecide) parts.push(el("p", { class: "muted small" }, t("inbox.role", { role })));
     else {
-      const note = el("input", { type: "text", placeholder: "note (motif du refus, remarque…)", maxlength: 2000 });
+      const note = el("input", { type: "text", placeholder: t("inbox.note_ph"), maxlength: 2000 });
       const armed = S.inbox.armed === p.id;
       parts.push(
         el(
           "div",
           { class: "decide" },
           note,
-          el("button", { class: "btn", type: "button", onclick: () => decide(p, false, note.value) }, "Refuser"),
+          el("button", { class: "btn", type: "button", onclick: () => decide(p, false, note.value) }, t("inbox.reject")),
           own
-            ? el("span", { class: "muted small" }, "Vous ne pouvez pas approuver votre propre proposition.")
+            ? el("span", { class: "muted small" }, t("inbox.own"))
             : el(
                 "button",
                 { class: `btn danger${armed ? " armed" : ""}`, type: "button", onclick: () => (armed ? decide(p, true, note.value) : arm(p)) },
-                armed ? `Confirmer : exécuter en root sur ${p.target}` : "Approuver…",
+                armed ? t("inbox.confirm", { target: p.target }) : t("inbox.approve"),
               ),
         ),
       );
@@ -753,7 +1332,7 @@ async function decide(p, approve, note) {
       await loadInbox();
     }
   } catch (e) {
-    if (e instanceof Unauthorized) return showLogin("Session expirée.");
+    if (e instanceof Unauthorized) return showLogin(t("session.expired"));
     $("inbox-detail").prepend(el("div", { class: "note-danger" }, e.message));
   }
 }
@@ -777,16 +1356,44 @@ for (const b of document.querySelectorAll("#inbox-tabs .tab"))
 // ── mises à jour : la flotte face à la release publiée (ADR 0016) ─────────────────────────────
 async function loadUpdates() {
   try {
-    const u = await api("/api/v1/updates");
-    const b = $("upd");
-    if (!u.available) return void (b.hidden = true);
-    const late = [u.server.outdated ? `raidee-server ${u.server.version}` : null, ...u.raidlets.filter((r) => r.outdated).map((r) => `raidlet ${r.name} ${r.version}`)].filter(Boolean);
-    b.hidden = false;
-    b.className = late.length ? "upd" : "upd ok";
-    b.textContent = late.length ? `↑ ${u.available} · ${late.length} à mettre à jour` : `v${u.available} · à jour`;
-    b.title = late.length ? `En retard sur ${u.available} :\n${late.join("\n")}\n\nraidee upgrade --check` : `Toute la flotte connectée est en ${u.available}.`;
+    S.updates = await api("/api/v1/updates");
+    renderUpdates();
   } catch {}
 }
+function renderUpdates() {
+  const u = S.updates;
+  const b = $("upd");
+  if (!u || !u.available) return void (b.hidden = true);
+  const late = [u.server.outdated ? `raidee-server ${u.server.version}` : null, ...u.raidlets.filter((r) => r.outdated).map((r) => `raidlet ${r.name} ${r.version}`)].filter(Boolean);
+  b.hidden = false;
+  b.className = late.length ? "upd" : "upd ok";
+  b.textContent = late.length ? t("upd.late", { v: u.available, n: late.length }) : t("upd.ok", { v: u.available });
+  b.title = late.length ? t("upd.late_title", { v: u.available, list: late.join("\n") }) : t("upd.ok_title", { v: u.available });
+}
+
+// ── changement de langue : on réaffiche tout ce qui est peu coûteux ──────────────────────────
+function setLang(lang) {
+  if (lang !== "fr" && lang !== "en") return;
+  LANG = lang;
+  try {
+    localStorage.setItem("raidee.lang", lang);
+  } catch {
+    /* stockage indisponible : le choix vaut pour cette page seulement */
+  }
+  applyStatic();
+  setLive(S.live);
+  rerenderFeed();
+  if (!started) return;
+  draw();
+  inspect(S.sel);
+  renderUpdates();
+  if (!$("inbox").hidden) renderInbox();
+  const tg = S.console && S.targets.find((x) => x.target === S.console);
+  if (tg) renderConsoleHead(tg);
+}
+for (const b of document.querySelectorAll(".lang button")) b.addEventListener("click", () => setLang(b.dataset.lang));
+applyStatic();
+setLive(S.live);
 
 // ── démarrage ────────────────────────────────────────────────────────────────────────────────
 let started = false;

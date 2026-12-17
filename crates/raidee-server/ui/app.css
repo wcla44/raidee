@@ -97,6 +97,11 @@ body {
 .spark polyline { fill: none; stroke: var(--glow); stroke-width: 1.5; stroke-linejoin: round; }
 .who { display: flex; align-items: center; gap: 12px; }
 .me { font: 12.5px var(--mono); color: var(--muted); }
+.lang { display: inline-flex; border: 1px solid var(--line-2); border-radius: 999px; overflow: hidden; }
+.lang button { font: 600 11px var(--mono); color: var(--muted); background: transparent; border: 0; padding: 3px 8px; cursor: pointer; }
+.lang button:hover { color: var(--text); }
+.lang button[aria-pressed="true"] { color: var(--text); background: rgba(76, 111, 255, 0.22); }
+.login-lang { align-self: center; margin-top: 6px; }
 .live { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); }
 .live i { width: 8px; height: 8px; border-radius: 50%; background: var(--err); }
 .live.on i { background: var(--ok); box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.7); animation: ping 1.8s infinite; }
@@ -155,8 +160,21 @@ body {
 .feed.folded #feed { display: none; }
 .panel-h { display: flex; justify-content: space-between; align-items: baseline; padding: 10px 14px 6px; font-weight: 650; font-size: 13px; }
 #feed { list-style: none; margin: 0; padding: 0 8px 8px; overflow: auto; }
-#feed li { display: grid; grid-template-columns: 18px 1fr auto; gap: 8px; align-items: baseline; padding: 5px 6px; border-radius: 8px; font-size: 12.5px; animation: slidein .35s ease-out; }
-#feed li:hover { background: rgba(255, 255, 255, 0.035); }
+#feed li { border-radius: 8px; font-size: 12.5px; animation: slidein .35s ease-out; }
+#feed .fe-row { display: grid; grid-template-columns: 10px 18px 1fr auto; gap: 8px; align-items: baseline; padding: 5px 6px; border-radius: 8px; cursor: pointer; outline: none; }
+#feed .fe-row:hover { background: rgba(255, 255, 255, 0.035); }
+#feed .fe-row:focus-visible { box-shadow: 0 0 0 2px rgba(125, 211, 252, 0.5); }
+#feed .caret { color: var(--muted); font-size: 10px; }
+#feed li.open { background: rgba(255, 255, 255, 0.03); border: 1px solid var(--line); margin: 2px 0; }
+/* détail d'un événement : lisible même pour un long script (retour à la ligne, défilement propre) */
+.ev-detail { padding: 2px 10px 10px 34px; }
+.ev-detail .kv { grid-template-columns: 120px 1fr; margin: 6px 0; font-size: 12px; }
+.ev-detail .sec { margin: 10px 0 4px; }
+.ev-pre { margin: 0; padding: 8px 10px; max-height: 40vh; overflow: auto; border-radius: 8px; background: rgba(2, 5, 14, 0.72); border: 1px solid var(--line); font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; color: #dfe6f7; }
+.ev-detail p { margin: 4px 0 0; }
+.ev-note { margin: 4px 0 0; font-size: 11.5px; color: var(--warn); }
+/* une entrée dépliée : le panneau s'agrandit pour qu'on puisse la lire */
+.feed.has-open { width: min(620px, 70%); max-height: 70%; }
 #feed .ic { text-align: center; }
 #feed .ev { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #feed .ev code { font: 12px var(--mono); color: var(--glow); }
@@ -283,3 +301,5 @@ body {
 /* ── mises à jour (ADR 0016) ───────────────────────────────────────────────────────────── */
 .upd { font: 600 11.5px var(--mono); padding: 3px 10px; border-radius: 999px; border: 1px solid rgba(125, 211, 252, .45); color: var(--glow); background: rgba(125, 211, 252, .08); cursor: help; }
 .upd.ok { color: var(--muted); border-color: var(--line-2); background: transparent; }
+.ev-output { margin-top: 6px; }
+.ev-detail > .btn.small { margin-top: 8px; }

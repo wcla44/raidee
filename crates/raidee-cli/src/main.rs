@@ -107,6 +107,14 @@ enum Cmd {
     /// Utilisateurs et leurs jetons.
     #[command(subcommand)]
     User(UserCmd),
+    /// Relire la sortie enregistrée d'une mission (admin, ou l'auteur de la mission).
+    Mission {
+        /// Id de la mission (voir `raidee audit`).
+        id: String,
+    },
+    /// Vos jetons d'accès : lister, en créer un de plus, renouveler celui-ci, révoquer.
+    #[command(subcommand)]
+    Token(TokenCmd),
 
     // --- intégration ---------------------------------------------------------------------------
     /// Brancher un agent IA (Claude Code, Codex…) sur raidee.
@@ -394,6 +402,25 @@ enum UserCmd {
 }
 
 #[derive(Subcommand)]
+enum TokenCmd {
+    /// Lister vos jetons (id, étiquette, création ; « * » = celui de ce contexte).
+    Ls,
+    /// Créer un jeton de plus (autre poste, CI…) et l'afficher, une seule fois.
+    Create {
+        /// Étiquette (a-z A-Z 0-9 - _ .).
+        #[arg(long, default_value = "default")]
+        label: String,
+    },
+    /// Remplacer le jeton de ce contexte par un nouveau (enregistré dans le contexte).
+    Rotate,
+    /// Révoquer un de vos jetons.
+    Revoke {
+        /// Id du jeton (`tk-…`, voir `raidee token ls`).
+        id: String,
+    },
+}
+
+#[derive(Subcommand)]
 enum McpCmd {
     /// Afficher (ou exécuter avec --apply) la commande qui branche un agent IA sur raidee.
     Install {
@@ -582,6 +609,59 @@ fn proposal_exit(p: &serde_json::Value) -> ExitCode {
         "rejected" | "expired" => code(Exit::Denied),
         _ => code(Exit::MissionFailed),
     }
+}
+
+/// `raidee token …` : jetons de l'utilisateur connecté (ADR 0018).
+fn token(ctx: Option<&str>, fmt: out::Fmt, cmd: TokenCmd) -> Result<ExitCode, CallError> {
+    let c = Client::from_context(ctx)?;
+    match cmd {
+        TokenCmd::Ls => {
+            let r = c.get("/api/v1/me/tokens")?;
+            let rows = r
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|x| {
+                    let cur = if x["current"].as_bool().unwrap_or(false) { "*" } else { "" };
+                    vec![
+                        format!("{}{cur}", x["id"].as_str().unwrap_or("")),
+                        x["label"].as_str().unwrap_or("").into(),
+                        x["created"].as_i64().map(|t| t.to_string()).unwrap_or_default(),
+                    ]
+                })
+                .collect();
+            out::table(fmt, &["ID", "ÉTIQUETTE", "CRÉÉ (epoch)"], rows, &r);
+        }
+        TokenCmd::Create { label } => {
+            let r = c.post("/api/v1/me/tokens", &json!({"label": label}))?;
+            eprintln!("jeton {} ({label}) : affiché une seule fois", r["id"].as_str().unwrap_or("?"));
+            println!("{}", r["token"].as_str().unwrap_or(""));
+        }
+        TokenCmd::Rotate => {
+            let r = c.post("/api/v1/me/tokens/rotate", &json!({}))?;
+            let new = r["token"].as_str().unwrap_or("");
+            let id = r["id"].as_str().unwrap_or("?");
+            // jeton passé par l'environnement : la CLI ne sait pas où il est rangé, elle l'affiche ;
+            // sinon le contexte est mis à jour, faute de quoi l'utilisateur perdrait son accès
+            if std::env::var("RAIDEE_TOKEN").is_ok() {
+                eprintln!("ancien jeton révoqué ; RAIDEE_TOKEN est à remplacer par :");
+                println!("{new}");
+            } else {
+                let name = ctx.map(str::to_string).or(client::load().current).unwrap_or_default();
+                client::set_token(&name, Some(new))
+                    .map_err(|e| CallError(format!("jeton renouvelé ({id}) mais non enregistré : {e}\n{new}"), Exit::Error))?;
+                out::ok(&format!("jeton renouvelé ({id}), enregistré dans le contexte {name} ; l'ancien est révoqué"));
+            }
+        }
+        TokenCmd::Revoke { id } => {
+            let r = c.post(&format!("/api/v1/me/tokens/{id}/revoke"), &json!({}))?;
+            out::ok(&format!("jeton {id} révoqué"));
+            if r["was_current"].as_bool().unwrap_or(false) {
+                eprintln!("c'était le jeton de ce contexte : raidee login avec un autre jeton");
+            }
+        }
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 fn inbox(c: &Client, fmt: out::Fmt, cmd: InboxCmd) -> Result<ExitCode, CallError> {
@@ -1015,6 +1095,29 @@ fn dispatch(cli: Cli) -> Result<ExitCode, CallError> {
             let c = Client::from_context(ctx)?;
             let r = c.post("/api/v1/users", &json!({"name": name, "role": role}))?;
             println!("{}", r["token"].as_str().unwrap_or(""));
+            Ok(ExitCode::SUCCESS)
+        }
+        Cmd::Token(cmd) => token(ctx, fmt, cmd),
+        Cmd::Mission { id } => {
+            let c = Client::from_context(ctx)?;
+            let o = c.get(&format!("/api/v1/missions/{id}"))?;
+            if fmt.is_json() {
+                println!("{}", serde_json::to_string_pretty(&o).unwrap_or_default());
+                return Ok(ExitCode::SUCCESS);
+            }
+            eprintln!(
+                "mission {id} · {} → {} via {} · exit {} · {} ms",
+                o["principal"].as_str().unwrap_or("?"),
+                o["target"].as_str().unwrap_or("?"),
+                o["raidlet"].as_str().unwrap_or("?"),
+                o["exit"],
+                o["duration_ms"]
+            );
+            print!("{}", o["stdout"].as_str().unwrap_or(""));
+            eprint!("{}", o["stderr"].as_str().unwrap_or(""));
+            if o["truncated"].as_bool().unwrap_or(false) {
+                eprintln!("(sortie tronquée par le raidlet : on garde la fin)");
+            }
             Ok(ExitCode::SUCCESS)
         }
         Cmd::User(UserCmd::Ls) => {

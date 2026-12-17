@@ -99,8 +99,19 @@ enum AdminCmd {
         #[arg(long, default_value = "admin", value_parser = ["viewer", "operator", "approver", "admin"])]
         role: String,
     },
-    /// Émettre un nouveau jeton pour un utilisateur.
+    /// Émettre un jeton de plus pour un utilisateur (accès perdu, nouveau poste…).
     UserToken {
+        /// Nom.
+        name: String,
+        /// Étiquette du jeton.
+        #[arg(long, default_value = "admin-issued")]
+        label: String,
+        /// Révoquer tous les autres jetons de l'utilisateur (jeton compromis).
+        #[arg(long)]
+        replace: bool,
+    },
+    /// Lister les jetons d'un utilisateur (id, étiquette, création ; jamais leur valeur).
+    UserTokens {
         /// Nom.
         name: String,
     },
@@ -239,6 +250,11 @@ async fn serve(app: Arc<App>) -> Result<(), String> {
         .route("/api/v1/raidlets", get(api::raidlets))
         .route("/api/v1/raidlets/{name}/{action}", post(api::raidlet_action))
         .route("/api/v1/users", get(api::users).post(api::user_add))
+        .route("/api/v1/events/history", get(api::events_history))
+        .route("/api/v1/missions/{id}", get(api::mission_output))
+        .route("/api/v1/me/tokens", get(api::my_tokens).post(api::my_token_create))
+        .route("/api/v1/me/tokens/rotate", post(api::my_token_rotate))
+        .route("/api/v1/me/tokens/{id}/revoke", post(api::my_token_revoke))
         .route("/api/v1/audit", get(api::audit))
         .route("/api/v1/proposals", get(api::proposals).post(api::propose))
         .route("/api/v1/proposals/{id}", get(api::proposal))
@@ -299,7 +315,25 @@ fn main() -> ExitCode {
                         println!("{t}");
                     })
                 }
-                AdminCmd::UserToken { name } => app.store.user_token(&name).map(|t| println!("{t}")),
+                AdminCmd::UserToken { name, label, replace } => app.store.token_create(&name, &label).and_then(|(id, t)| {
+                    let revoked = if replace { app.store.token_revoke_others(&name, &id)? } else { 0 };
+                    app.store.audit(
+                        "local-admin",
+                        "token.created",
+                        serde_json::json!({"user": name, "id": id, "label": label, "revoked_others": revoked}),
+                    )?;
+                    eprintln!(
+                        "jeton {id} ({label}) pour {name}{}",
+                        if replace { format!(" · {revoked} autre(s) révoqué(s)") } else { String::new() }
+                    );
+                    println!("{t}");
+                    Ok(())
+                }),
+                AdminCmd::UserTokens { name } => app.store.tokens(&name).map(|list| {
+                    for (id, label, created) in list {
+                        println!("{id}\t{label}\t{created}");
+                    }
+                }),
                 AdminCmd::JoinToken { name, ttl, auto_approve } => {
                     api::make_join_token(&app, "local-admin", &api::JoinReq { name, ttl_s: Some(ttl), auto_approve })
                         .map(|t| println!("{t}"))

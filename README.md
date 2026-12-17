@@ -27,6 +27,32 @@ a bastion with a flow break. Each mission runs in a WASM sandbox where only
 | the brand | [docs/brand.md](docs/brand.md) |
 | the native spike (systemd + Landlock) | [spike/README.md](spike/README.md) |
 
+## Install
+
+Static binaries (Linux x86_64, musl) from the latest GitHub release:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/wcla44/raidee/main/install.sh | sh
+```
+
+This installs the `raidee` CLI into `~/.local/bin` (`/usr/local/bin` as root). Options, as
+environment variables of `sh`:
+
+```sh
+# a given version, several components, another directory
+curl -fsSL https://raw.githubusercontent.com/wcla44/raidee/main/install.sh \
+  | RAIDEE_VERSION=v0.3.0 RAIDEE_COMPONENTS="raidee raidlet" RAIDEE_INSTALL_DIR=/opt/raidee/bin sh
+```
+
+Components: `raidee` (CLI), `raidlet`, `raidee-server`, `raidee-native`. Each binary is checked
+against the release's `SHA256SUMS` and must report its version before it replaces the installed
+one. Prefer reading the script before piping it to a shell: it is short.
+
+Container images: `ghcr.io/wcla44/raidlet`, `ghcr.io/wcla44/raidee-server` (`FROM scratch`).
+
+Later updates go through the signed release channel of your raidee-server (`raidee upgrade`,
+[ADR 0016](docs/adr/0016-mises-a-jour-signees.md)), not through this script.
+
 ## Layout
 
 See [docs/architecture.md](docs/architecture.md#repository-layout): `crates/` (protocol, SDK,

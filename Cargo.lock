@@ -1201,7 +1201,7 @@ checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
 
 [[package]]
 name = "raidee-caps"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "libc",
  "nix",
@@ -1215,7 +1215,7 @@ dependencies = [
 
 [[package]]
 name = "raidee-cli"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "anstream",
  "anstyle",
@@ -1232,7 +1232,7 @@ dependencies = [
 
 [[package]]
 name = "raidee-cli-kit"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "anstream",
  "anstyle",
@@ -1242,7 +1242,7 @@ dependencies = [
 
 [[package]]
 name = "raidee-native"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "clap",
  "nix",
@@ -1255,7 +1255,7 @@ dependencies = [
 
 [[package]]
 name = "raidee-plugin-api"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "raidee-proto",
  "regex",
@@ -1264,7 +1264,7 @@ dependencies = [
 
 [[package]]
 name = "raidee-plugin-files"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "raidee-plugin-api",
  "regex",
@@ -1272,7 +1272,7 @@ dependencies = [
 
 [[package]]
 name = "raidee-plugin-k8s"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "raidee-plugin-api",
  "serde_json",
@@ -1280,7 +1280,7 @@ dependencies = [
 
 [[package]]
 name = "raidee-plugin-logs"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "raidee-plugin-api",
  "serde_json",
@@ -1288,14 +1288,14 @@ dependencies = [
 
 [[package]]
 name = "raidee-plugin-net"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "raidee-plugin-api",
 ]
 
 [[package]]
 name = "raidee-plugin-obs"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "raidee-plugin-api",
  "serde_json",
@@ -1303,14 +1303,14 @@ dependencies = [
 
 [[package]]
 name = "raidee-plugin-sys"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "raidee-plugin-api",
 ]
 
 [[package]]
 name = "raidee-proto"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1318,7 +1318,7 @@ dependencies = [
 
 [[package]]
 name = "raidee-sandbox"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "raidee-caps",
  "raidee-plugin-api",
@@ -1328,7 +1328,7 @@ dependencies = [
 
 [[package]]
 name = "raidee-server"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "anstream",
  "axum",
@@ -1350,7 +1350,7 @@ dependencies = [
 
 [[package]]
 name = "raidee-trust"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
@@ -1366,7 +1366,7 @@ dependencies = [
 
 [[package]]
 name = "raidlet"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "anstream",
  "clap",

@@ -160,6 +160,55 @@ pub fn valid_name(s: &str) -> bool {
     !s.is_empty() && s.len() <= 64 && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
 }
 
+/// Sortie d'une mission, telle que renvoyée par le raidlet (caviardée à la source).
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct MissionOutput {
+    /// Id de la mission.
+    pub mission: String,
+    /// Qui l'a lancée.
+    pub principal: String,
+    /// Cible.
+    pub target: String,
+    /// Raidlet qui l'a exécutée.
+    pub raidlet: String,
+    /// Code de sortie.
+    pub exit: i32,
+    /// Sortie standard.
+    pub stdout: String,
+    /// Sortie d'erreur.
+    pub stderr: String,
+    /// Une sortie a été tronquée par le raidlet.
+    pub truncated: bool,
+    /// Valeurs caviardées.
+    pub redactions: u32,
+    /// Durée.
+    pub duration_ms: u64,
+    /// Hash de l'entrée d'audit du raidlet.
+    pub raidlet_audit: String,
+    /// Enregistrement (epoch, secondes).
+    pub created: i64,
+}
+
+/// Nombre maximal de jetons actifs par utilisateur.
+pub const MAX_TOKENS_PER_USER: i64 = 16;
+
+/// Insère un nouveau jeton ; renvoie (id, jeton). Seul le hash du jeton est stocké.
+fn insert_token(db: &Connection, user: &str, label: &str) -> R<(String, String)> {
+    let token = format!("raidee_{}", random_b64(32));
+    let id = format!("tk-{}", hex_id());
+    db.execute(
+        "INSERT INTO user_tokens (id, user, label, token_hash, created) VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![id, user, label, sha256_hex(token.as_bytes()), now()],
+    )
+    .map_err(e)?;
+    Ok((id, token))
+}
+
+/// Identifiant public court d'un jeton (12 chiffres hexadécimaux).
+fn hex_id() -> String {
+    sha256_hex(random_b64(16).as_bytes())[..12].to_string()
+}
+
 fn row_proposal(r: &rusqlite::Row<'_>) -> rusqlite::Result<Proposal> {
     Ok(Proposal {
         id: r.get(0)?,
@@ -212,9 +261,13 @@ impl Store {
             }
             db.execute_batch("ALTER TABLE raidilets RENAME TO raidlets;").map_err(e)?;
         }
+        // clés étrangères coupées le temps des migrations : la reconstruction de `users` (plus bas)
+        // supprime l'ancienne table, ce qui effacerait en cascade les jetons qu'on vient d'y migrer
         db.execute_batch(
-            "PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;
-             CREATE TABLE IF NOT EXISTS users (name TEXT PRIMARY KEY, role TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, created INTEGER NOT NULL);
+            "PRAGMA journal_mode=WAL; PRAGMA foreign_keys=OFF;
+             CREATE TABLE IF NOT EXISTS users (name TEXT PRIMARY KEY, role TEXT NOT NULL, created INTEGER NOT NULL);
+             CREATE TABLE IF NOT EXISTS user_tokens (id TEXT PRIMARY KEY, user TEXT NOT NULL REFERENCES users(name) ON DELETE CASCADE,
+               label TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, created INTEGER NOT NULL);
              CREATE TABLE IF NOT EXISTS join_tokens (name TEXT PRIMARY KEY, secret_hash TEXT NOT NULL, expires INTEGER NOT NULL, auto_approve INTEGER NOT NULL, used INTEGER NOT NULL DEFAULT 0, created_by TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS raidlets (name TEXT PRIMARY KEY, pubkey TEXT NOT NULL, status TEXT NOT NULL, enrolled INTEGER NOT NULL, last_seen INTEGER);
              CREATE TABLE IF NOT EXISTS audit (seq INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, principal TEXT NOT NULL, event TEXT NOT NULL, detail TEXT NOT NULL, prev TEXT NOT NULL, hash TEXT NOT NULL);
@@ -234,6 +287,34 @@ impl Store {
         }
         db.execute_batch("CREATE TABLE IF NOT EXISTS policies (scope TEXT PRIMARY KEY, apply TEXT NOT NULL, updated_by TEXT NOT NULL, updated INTEGER NOT NULL);")
             .map_err(e)?;
+        // plusieurs jetons par utilisateur (ADR 0018) : l'unique `users.token_hash` des bases
+        // existantes devient le jeton « initial », puis la colonne disparaît. Tout ou rien.
+        let has_token_col: i64 =
+            db.query_row("SELECT count(*) FROM pragma_table_info('users') WHERE name = 'token_hash'", [], |r| r.get(0)).map_err(e)?;
+        if has_token_col == 1 {
+            db.execute_batch(
+                "BEGIN;
+                 INSERT INTO user_tokens (id, user, label, token_hash, created)
+                   SELECT 'tk-' || lower(hex(randomblob(6))), name, 'initial', token_hash, created FROM users;
+                 CREATE TABLE users_new (name TEXT PRIMARY KEY, role TEXT NOT NULL, created INTEGER NOT NULL);
+                 INSERT INTO users_new (name, role, created) SELECT name, role, created FROM users;
+                 DROP TABLE users;
+                 ALTER TABLE users_new RENAME TO users;
+                 COMMIT;",
+            )
+            .map_err(e)?;
+        }
+        // sorties des missions (ADR 0019) : le texte que le raidlet a renvoyé, déjà caviardé à la
+        // source ; l'audit garde son sha256, ce qui rend toute retouche ultérieure détectable
+        db.execute_batch(
+            "CREATE TABLE IF NOT EXISTS mission_outputs (mission TEXT PRIMARY KEY, principal TEXT NOT NULL, target TEXT NOT NULL,
+               raidlet TEXT NOT NULL, exit INTEGER NOT NULL, stdout TEXT NOT NULL, stderr TEXT NOT NULL, truncated INTEGER NOT NULL,
+               redactions INTEGER NOT NULL, duration_ms INTEGER NOT NULL, raidlet_audit TEXT NOT NULL, created INTEGER NOT NULL);
+             CREATE TRIGGER IF NOT EXISTS mission_outputs_no_update BEFORE UPDATE ON mission_outputs BEGIN SELECT RAISE(ABORT, 'sorties en ajout seul'); END;
+             CREATE TRIGGER IF NOT EXISTS mission_outputs_no_delete BEFORE DELETE ON mission_outputs BEGIN SELECT RAISE(ABORT, 'sorties en ajout seul'); END;",
+        )
+        .map_err(e)?;
+        db.execute_batch("PRAGMA foreign_keys=ON;").map_err(e)?;
         Ok(Store { db: Mutex::new(db) })
     }
 
@@ -241,44 +322,92 @@ impl Store {
         self.db.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    /// Crée un utilisateur ; renvoie son jeton (affiché une seule fois, seul son hash est gardé).
+    /// Crée un utilisateur et son premier jeton (étiquette `initial`) ; renvoie le jeton, affiché
+    /// une seule fois : seul son hash est gardé.
     pub fn user_add(&self, name: &str, role: Role) -> R<String> {
         // noms simples : `:` est réservé aux décideurs non humains (`policy:danger`), qu'un
         // utilisateur ne doit pas pouvoir usurper dans l'audit ou une approbation
         if !valid_name(name) {
             return Err("nom d'utilisateur invalide (1 à 64 caractères parmi a-z A-Z 0-9 - _ .)".into());
         }
-        let token = format!("raidee_{}", random_b64(32));
-        self.db()
-            .execute(
-                "INSERT INTO users (name, role, token_hash, created) VALUES (?1, ?2, ?3, ?4)",
-                params![name, role.as_str(), sha256_hex(token.as_bytes()), now()],
-            )
-            .map_err(e)?;
+        let mut db = self.db();
+        let tx = db.transaction().map_err(e)?;
+        tx.execute("INSERT INTO users (name, role, created) VALUES (?1, ?2, ?3)", params![name, role.as_str(), now()]).map_err(e)?;
+        let (_, token) = insert_token(&tx, name, "initial")?;
+        tx.commit().map_err(e)?;
         Ok(token)
     }
 
-    /// Nouveau jeton pour un utilisateur existant (l'ancien est révoqué).
-    pub fn user_token(&self, name: &str) -> R<String> {
-        let token = format!("raidee_{}", random_b64(32));
-        let n =
-            self.db().execute("UPDATE users SET token_hash=?2 WHERE name=?1", params![name, sha256_hex(token.as_bytes())]).map_err(e)?;
-        if n == 0 {
-            return Err(format!("utilisateur inconnu : {name}"));
+    /// Nouveau jeton pour un utilisateur existant, en plus des autres ; renvoie (id, jeton).
+    /// Refusé au-delà de [`MAX_TOKENS_PER_USER`] : un jeton volé ne doit pas pouvoir en semer
+    /// sans limite pour survivre à sa révocation.
+    pub fn token_create(&self, user: &str, label: &str) -> R<(String, String)> {
+        if !valid_name(label) {
+            return Err("étiquette invalide (1 à 64 caractères parmi a-z A-Z 0-9 - _ .)".into());
         }
-        Ok(token)
+        let mut db = self.db();
+        let tx = db.transaction().map_err(e)?;
+        let exists: i64 = tx.query_row("SELECT count(*) FROM users WHERE name = ?1", [user], |r| r.get(0)).map_err(e)?;
+        if exists == 0 {
+            return Err(format!("utilisateur inconnu : {user}"));
+        }
+        let n: i64 = tx.query_row("SELECT count(*) FROM user_tokens WHERE user = ?1", [user], |r| r.get(0)).map_err(e)?;
+        if n >= MAX_TOKENS_PER_USER {
+            return Err(format!("{user} a déjà {n} jetons (maximum {MAX_TOKENS_PER_USER}) : révoquez-en un"));
+        }
+        let created = insert_token(&tx, user, label)?;
+        tx.commit().map_err(e)?;
+        Ok(created)
     }
 
-    /// Utilisateur d'un jeton.
-    pub fn user_by_token(&self, token: &str) -> R<Option<(String, Role)>> {
-        let row: Option<(String, String)> = self
-            .db()
-            .query_row("SELECT name, role FROM users WHERE token_hash=?1", params![sha256_hex(token.as_bytes())], |r| {
-                Ok((r.get(0)?, r.get(1)?))
-            })
+    /// Remplace un jeton de `user` par un nouveau, même étiquette, en une transaction : l'ancien
+    /// cesse de valoir au moment où le nouveau existe. Renvoie (nouvel id, jeton).
+    pub fn token_rotate(&self, user: &str, id: &str) -> R<(String, String)> {
+        let mut db = self.db();
+        let tx = db.transaction().map_err(e)?;
+        // filtré par utilisateur : l'id d'un jeton d'autrui ne donne aucune prise
+        let label: Option<String> = tx
+            .query_row("SELECT label FROM user_tokens WHERE id = ?1 AND user = ?2", params![id, user], |r| r.get(0))
             .optional()
             .map_err(e)?;
-        Ok(row.and_then(|(n, r)| Role::parse(&r).map(|r| (n, r))))
+        let label = label.ok_or_else(|| format!("jeton inconnu : {id}"))?;
+        tx.execute("DELETE FROM user_tokens WHERE id = ?1 AND user = ?2", params![id, user]).map_err(e)?;
+        let created = insert_token(&tx, user, &label)?;
+        tx.commit().map_err(e)?;
+        Ok(created)
+    }
+
+    /// Révoque un jeton de `user` ; `false` s'il n'existe pas (ou appartient à un autre).
+    pub fn token_revoke(&self, user: &str, id: &str) -> R<bool> {
+        let n = self.db().execute("DELETE FROM user_tokens WHERE id = ?1 AND user = ?2", params![id, user]).map_err(e)?;
+        Ok(n == 1)
+    }
+
+    /// Révoque tous les jetons de `user` sauf `keep` ; renvoie le nombre révoqué.
+    pub fn token_revoke_others(&self, user: &str, keep: &str) -> R<usize> {
+        self.db().execute("DELETE FROM user_tokens WHERE user = ?1 AND id != ?2", params![user, keep]).map_err(e)
+    }
+
+    /// Jetons de `user` (jamais leur valeur ni leur hash) : (id, étiquette, création).
+    pub fn tokens(&self, user: &str) -> R<Vec<(String, String, i64)>> {
+        let db = self.db();
+        let mut st = db.prepare("SELECT id, label, created FROM user_tokens WHERE user = ?1 ORDER BY created, id").map_err(e)?;
+        let rows = st.query_map([user], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map_err(e)?;
+        rows.collect::<Result<_, _>>().map_err(e)
+    }
+
+    /// Utilisateur d'un jeton : (nom, rôle, id du jeton).
+    pub fn user_by_token(&self, token: &str) -> R<Option<(String, Role, String)>> {
+        let row: Option<(String, String, String)> = self
+            .db()
+            .query_row(
+                "SELECT u.name, u.role, t.id FROM user_tokens t JOIN users u ON u.name = t.user WHERE t.token_hash = ?1",
+                params![sha256_hex(token.as_bytes())],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()
+            .map_err(e)?;
+        Ok(row.and_then(|(n, r, id)| Role::parse(&r).map(|r| (n, r, id))))
     }
 
     /// Liste des utilisateurs.
@@ -406,6 +535,88 @@ impl Store {
             })
             .map_err(e)?;
         rows.collect::<Result<_, _>>().map_err(e)
+    }
+
+    /// Dernières entrées d'audit dont l'événement figure dans `kinds`, de la plus ancienne à la
+    /// plus récente. La liste est fermée par l'appelant : un type absent n'est jamais renvoyé.
+    pub fn audit_feed(&self, kinds: &[&str], limit: i64) -> R<Vec<AuditRow>> {
+        let db = self.db();
+        let marks = vec!["?"; kinds.len()].join(",");
+        let sql = format!(
+            "SELECT seq, ts, principal, event, detail, hash FROM
+               (SELECT * FROM audit WHERE event IN ({marks}) ORDER BY seq DESC LIMIT ?)
+             ORDER BY seq"
+        );
+        let mut st = db.prepare(&sql).map_err(e)?;
+        let mut args: Vec<&dyn rusqlite::ToSql> = kinds.iter().map(|k| k as &dyn rusqlite::ToSql).collect();
+        args.push(&limit);
+        let rows = st
+            .query_map(args.as_slice(), |r| {
+                let d: String = r.get(4)?;
+                Ok(AuditRow {
+                    seq: r.get(0)?,
+                    ts: r.get(1)?,
+                    principal: r.get(2)?,
+                    event: r.get(3)?,
+                    detail: serde_json::from_str(&d).unwrap_or_default(),
+                    hash: r.get(5)?,
+                })
+            })
+            .map_err(e)?;
+        rows.collect::<Result<_, _>>().map_err(e)
+    }
+
+    /// Enregistre la sortie d'une mission (une seule fois : ni remplacement ni retouche).
+    pub fn mission_output_put(&self, o: &MissionOutput) -> R<()> {
+        self.db()
+            .execute(
+                "INSERT INTO mission_outputs (mission, principal, target, raidlet, exit, stdout, stderr, truncated, redactions, duration_ms, raidlet_audit, created)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                params![
+                    o.mission,
+                    o.principal,
+                    o.target,
+                    o.raidlet,
+                    o.exit,
+                    o.stdout,
+                    o.stderr,
+                    o.truncated as i64,
+                    o.redactions,
+                    o.duration_ms as i64,
+                    o.raidlet_audit,
+                    now()
+                ],
+            )
+            .map_err(e)?;
+        Ok(())
+    }
+
+    /// Sortie enregistrée d'une mission.
+    pub fn mission_output(&self, mission: &str) -> R<Option<MissionOutput>> {
+        self.db()
+            .query_row(
+                "SELECT mission, principal, target, raidlet, exit, stdout, stderr, truncated, redactions, duration_ms, raidlet_audit, created
+                 FROM mission_outputs WHERE mission = ?1",
+                [mission],
+                |r| {
+                    Ok(MissionOutput {
+                        mission: r.get(0)?,
+                        principal: r.get(1)?,
+                        target: r.get(2)?,
+                        raidlet: r.get(3)?,
+                        exit: r.get(4)?,
+                        stdout: r.get(5)?,
+                        stderr: r.get(6)?,
+                        truncated: r.get::<_, i64>(7)? != 0,
+                        redactions: r.get(8)?,
+                        duration_ms: r.get::<_, i64>(9)? as u64,
+                        raidlet_audit: r.get(10)?,
+                        created: r.get(11)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(e)
     }
 
     /// Vérifie toute la chaîne ; renvoie le nombre d'entrées, ou la première rupture.
@@ -562,8 +773,149 @@ mod tests {
     fn tokens_are_hashed_and_resolvable() {
         let s = store();
         let t = s.user_add("alice", Role::Admin).expect("add");
-        assert_eq!(s.user_by_token(&t).expect("q"), Some(("alice".into(), Role::Admin)));
+        let (name, role, _) = s.user_by_token(&t).expect("q").expect("connu");
+        assert_eq!((name.as_str(), role), ("alice", Role::Admin));
         assert_eq!(s.user_by_token("raidee_faux").expect("q"), None);
+        // le jeton n'est stocké que haché
+        let stored: i64 = s.db().query_row("SELECT count(*) FROM user_tokens WHERE token_hash = ?1", [&t], |r| r.get(0)).expect("q");
+        assert_eq!(stored, 0);
+    }
+
+    // ── plusieurs jetons par utilisateur (ADR 0018) : ce qui doit marcher, ce qui est refusé ──
+
+    #[test]
+    fn several_tokens_each_valid_and_revocable_alone() {
+        let s = store();
+        let t1 = s.user_add("alice", Role::Operator).expect("add");
+        let (id2, t2) = s.token_create("alice", "laptop").expect("create");
+        assert!(s.user_by_token(&t1).expect("q").is_some());
+        assert!(s.user_by_token(&t2).expect("q").is_some());
+        assert_eq!(s.tokens("alice").expect("ls").len(), 2);
+        assert!(s.token_revoke("alice", &id2).expect("revoke"));
+        assert_eq!(s.user_by_token(&t2).expect("q"), None, "jeton révoqué : refusé aussitôt");
+        assert!(s.user_by_token(&t1).expect("q").is_some(), "les autres jetons restent valides");
+        assert!(!s.token_revoke("alice", &id2).expect("revoke"), "révoquer deux fois : sans effet");
+    }
+
+    #[test]
+    fn rotation_replaces_the_token_atomically() {
+        let s = store();
+        let t1 = s.user_add("alice", Role::Operator).expect("add");
+        let (_, _, id1) = s.user_by_token(&t1).expect("q").expect("connu");
+        let (id2, t2) = s.token_rotate("alice", &id1).expect("rotate");
+        assert_ne!(id1, id2);
+        assert_eq!(s.user_by_token(&t1).expect("q"), None, "l'ancien jeton ne vaut plus rien");
+        assert!(s.user_by_token(&t2).expect("q").is_some());
+        let list = s.tokens("alice").expect("ls");
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].1, "initial", "même étiquette");
+        assert!(s.token_rotate("alice", &id1).is_err(), "rejouer la rotation d'un jeton déjà remplacé : refusé");
+    }
+
+    #[test]
+    fn tokens_of_another_user_are_out_of_reach() {
+        let s = store();
+        let ta = s.user_add("alice", Role::Admin).expect("add");
+        let tb = s.user_add("bob", Role::Viewer).expect("add");
+        let (_, _, ida) = s.user_by_token(&ta).expect("q").expect("connu");
+        // bob connaît l'id d'un jeton d'alice : ni rotation ni révocation, et rien ne change
+        assert!(s.token_rotate("bob", &ida).is_err());
+        assert!(!s.token_revoke("bob", &ida).expect("revoke"));
+        assert!(s.user_by_token(&ta).expect("q").is_some());
+        assert!(s.tokens("bob").expect("ls").iter().all(|(id, _, _)| id != &ida), "la liste ne montre que ses propres jetons");
+        assert!(s.user_by_token(&tb).expect("q").is_some());
+    }
+
+    #[test]
+    fn token_count_and_labels_are_bounded() {
+        let s = store();
+        s.user_add("alice", Role::Viewer).expect("add");
+        for i in 1..MAX_TOKENS_PER_USER {
+            s.token_create("alice", &format!("t{i}")).expect("create");
+        }
+        assert!(s.token_create("alice", "de-trop").is_err(), "au-delà du maximum : refusé");
+        assert_eq!(s.tokens("alice").expect("ls").len() as i64, MAX_TOKENS_PER_USER);
+        s.user_add("bob", Role::Viewer).expect("add");
+        // étiquettes affichées dans l'audit et les tableaux : pas de saut de ligne ni de contrôle
+        for bad in ["", "a\nb", "a b", "x\u{1b}[31m", &"y".repeat(65)] {
+            assert!(s.token_create("bob", bad).is_err(), "étiquette {bad:?} refusée");
+        }
+        assert!(s.token_create("nobody", "x").is_err(), "utilisateur inconnu : refusé");
+    }
+
+    // ── traçabilité (ADR 0019) ──
+
+    fn output(id: &str) -> MissionOutput {
+        MissionOutput {
+            mission: id.into(),
+            principal: "alice".into(),
+            target: "srv1".into(),
+            raidlet: "r1".into(),
+            exit: 0,
+            stdout: "ok\n".into(),
+            stderr: String::new(),
+            truncated: false,
+            redactions: 1,
+            duration_ms: 12,
+            raidlet_audit: "h".into(),
+            created: 0,
+        }
+    }
+
+    #[test]
+    fn mission_outputs_are_kept_once_and_never_altered() {
+        let s = store();
+        s.mission_output_put(&output("m-1")).expect("put");
+        let got = s.mission_output("m-1").expect("get").expect("présente");
+        assert_eq!((got.stdout.as_str(), got.principal.as_str(), got.redactions), ("ok\n", "alice", 1));
+        assert!(s.mission_output_put(&output("m-1")).is_err(), "une deuxième sortie pour la même mission : refusée");
+        assert!(s.db().execute("UPDATE mission_outputs SET stdout = 'falsifié'", []).is_err(), "retouche : refusée");
+        assert!(s.db().execute("DELETE FROM mission_outputs", []).is_err(), "effacement : refusé");
+        assert_eq!(s.mission_output("m-1").expect("get").expect("présente").stdout, "ok\n");
+        assert_eq!(s.mission_output("m-inconnue").expect("get"), None);
+    }
+
+    #[test]
+    fn feed_history_only_returns_listed_kinds_in_order() {
+        let s = store();
+        s.audit("alice", "mission.sent", serde_json::json!({"mission": "m-1"})).expect("a");
+        s.audit("admin", "user.added", serde_json::json!({"name": "bob"})).expect("a");
+        s.audit("alice", "token.created", serde_json::json!({"id": "tk-1"})).expect("a");
+        s.audit("alice", "mission.result", serde_json::json!({"mission": "m-1"})).expect("a");
+        s.audit("bob", "access.denied", serde_json::json!({"action": "users"})).expect("a");
+        let kinds = ["mission.sent", "mission.result"];
+        let rows = s.audit_feed(&kinds, 10).expect("feed");
+        let events: Vec<&str> = rows.iter().map(|r| r.event.as_str()).collect();
+        assert_eq!(events, ["mission.sent", "mission.result"], "les autres types ne sortent jamais");
+        let last = s.audit_feed(&kinds, 1).expect("feed");
+        assert_eq!(last.len(), 1);
+        assert_eq!(last[0].event, "mission.result", "limite : les plus récents");
+        assert!(s.audit_feed(&["mission.sent') OR 1=1 --"], 10).expect("feed").is_empty(), "type piégé : aucune ligne");
+    }
+
+    #[test]
+    fn single_token_databases_are_migrated() {
+        let dir = std::env::temp_dir().join(format!("raidee-store-mig-{}", random_b64(6)));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let path = dir.join("raidee.db");
+        let token = "raidee_ancien-jeton";
+        {
+            let db = Connection::open(&path).expect("open");
+            db.execute_batch("CREATE TABLE users (name TEXT PRIMARY KEY, role TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, created INTEGER NOT NULL);")
+                .expect("old schema");
+            db.execute("INSERT INTO users VALUES ('alice', 'admin', ?1, 1)", [sha256_hex(token.as_bytes())]).expect("insert");
+        }
+        let s = Store::open(&path).expect("migrate");
+        let (name, role, _) = s.user_by_token(token).expect("q").expect("ancien jeton toujours valide");
+        assert_eq!((name.as_str(), role), ("alice", Role::Admin));
+        assert_eq!(s.tokens("alice").expect("ls")[0].1, "initial");
+        let col: i64 =
+            s.db().query_row("SELECT count(*) FROM pragma_table_info('users') WHERE name = 'token_hash'", [], |r| r.get(0)).expect("q");
+        assert_eq!(col, 0, "colonne retirée");
+        drop(s);
+        let s = Store::open(&path).expect("réouverture : migration idempotente");
+        assert_eq!(s.tokens("alice").expect("ls").len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
