@@ -225,7 +225,7 @@ enum ReleaseCmd {
         /// Dossier de sortie.
         #[arg(long)]
         out: std::path::PathBuf,
-        /// Binaires : `<composant>=<chemin>` (raidlet, raidee-native, raidee-server, raidee).
+        /// Binaires : `<composant>=<chemin>` (raidlet, raidee-executor, raidee-server, raidee).
         #[arg(required = true)]
         files: Vec<String>,
     },
@@ -458,7 +458,7 @@ fn secs(v: &str) -> Result<i64, CallError> {
 
 fn login(a: Login) -> Result<ExitCode, CallError> {
     let fp =
-        a.fingerprint.ok_or_else(|| CallError("--fingerprint sha256:… requis (affiché par raidee-server init)".into(), Exit::Usage))?;
+        a.fingerprint.ok_or_else(|| CallError("--fingerprint sha256:… requis (affiché par raidee server init)".into(), Exit::Usage))?;
     let token = match a.token_file {
         Some(f) => std::fs::read_to_string(&f).map_err(|e| CallError(format!("{} : {e}", f.display()), Exit::Usage))?.trim().to_string(),
         None => match std::env::var("RAIDEE_TOKEN") {
@@ -771,11 +771,11 @@ fn upgrade(c: &Client, fmt: out::Fmt, check: bool, yes: bool) -> Result<ExitCode
     let mut rows = vec![vec!["cli (ce poste)".into(), mine.into(), a.clone(), state(cli_out), "raidee upgrade".into()]];
     let srv_out = st["server"]["outdated"].as_bool() == Some(true);
     rows.push(vec![
-        "raidee-server".into(),
+        "raidee server".into(),
         st["server"]["version"].as_str().unwrap_or("?").into(),
         a.clone(),
         state(srv_out),
-        "sudo raidee-server upgrade".into(),
+        "sudo raidee server upgrade".into(),
     ]);
     let mut n = usize::from(cli_out) + usize::from(srv_out);
     for r in st["raidlets"].as_array().into_iter().flatten() {
@@ -856,7 +856,8 @@ fn release(c: Option<&Client>, cmd: ReleaseCmd) -> Result<ExitCode, CallError> {
             for f in files {
                 let (comp, path) =
                     f.split_once('=').ok_or_else(|| CallError(format!("attendu <composant>=<chemin> : {f}"), Exit::Usage))?;
-                if !["raidlet", "raidee-native", "raidee-server", "raidee"].contains(&comp) {
+                // trois binaires (ADR 0020) : raidee (CLI + server), raidlet, raidee-executor
+                if !["raidlet", "raidee-executor", "raidee"].contains(&comp) {
                     return Err(CallError(format!("composant inconnu : {comp}"), Exit::Usage));
                 }
                 // le binaire doit annoncer la version de la release
@@ -1259,8 +1260,16 @@ fn dispatch(cli: Cli) -> Result<ExitCode, CallError> {
 }
 
 fn main() -> ExitCode {
+    // `raidee server …` : le point central, dans le même binaire que la CLI (ADR 0020). Aiguillé
+    // sur le PREMIER argument seulement. Le raidlet et l'exécuteur restent des binaires à part :
+    // ni la CLI ni le serveur n'ont leur place sur les machines de production.
+    let mut args: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    if args.get(1).is_some_and(|a| a == "server") {
+        args.splice(0..2, [std::ffi::OsString::from("raidee server")]);
+        return raidee_server::main_from(args);
+    }
     let _ = raidee_trust::tls::provider().install_default();
-    let cli = Cli::parse();
+    let cli = Cli::parse_from(args);
     out::set_color(cli.global.color);
     dispatch(cli).unwrap_or_else(fail)
 }

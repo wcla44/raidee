@@ -9,11 +9,11 @@ PLATFORM ?= linux/amd64
 help: ## Cette aide
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}'
 
-build: ## Binaires release (glibc de la machine)
-	cargo build --release --locked -p raidlet -p raidee-server -p raidee-cli
+build: ## Binaires release (glibc de la machine) : raidee (CLI + server), raidlet, raidee-executor
+	cargo build --release --locked -p raidee-cli -p raidlet -p raidee-executor
 
 static: ## Binaires musl statiques via nix (raidlet copiable sur n'importe quel serveur)
-	nix build .#raidlet .#raidee .#raidee-server
+	nix build .#raidee .#raidlet .#raidee-executor
 
 test: ## Tests unitaires et d'intégration du workspace + règles de couches
 	cargo test --workspace --locked

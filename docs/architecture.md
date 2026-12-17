@@ -176,9 +176,10 @@ crates/
   raidee-caps         capabilities: THE security boundary
   raidee-sandbox      wasmux: shell glue + tools as commands
   raidee-cli-kit      foundation of the three CLIs (options, colors, output, exit codes, completion)
-  raidlet           `raidlet` binary (close to the targets)
-  raidee-server       `raidee-server` binary (central, executes nothing)
-  raidee-cli          `raidee` binary (humans, CI)
+  raidlet           `raidlet` binary (close to the targets, read-only)
+  raidee-server       the central server, library run by `raidee server` (executes nothing)
+  raidee-cli          `raidee` binary: the CLI, and `raidee server` (ADR 0020)
+  raidee-executor     `raidee-executor` binary (privileged executor of approved writes, root)
   raidee-mcp          MCP facade (to be merged into the server, /mcp)
 plugins/             sys, logs, net, obs — tools built on the SDK
 deploy/              systemd/, helm/raidlet/, compose/, bastion/ — templates embedded in the binaries

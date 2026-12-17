@@ -28,7 +28,7 @@ use store::{Role, Store};
 
 /// raidee-server : le central de raidee (n'exécute rien).
 #[derive(Parser)]
-#[command(name = "raidee-server", version, styles = help_styles(), propagate_version = true)]
+#[command(name = "raidee server", bin_name = "raidee server", version, styles = help_styles(), propagate_version = true)]
 struct Cli {
     #[command(flatten)]
     global: GlobalArgs,
@@ -214,7 +214,7 @@ fn init(config: &Path, url: &str, listen: &str, data_dir: &Path, admin: &str, re
     write_mode(
         config,
         &format!(
-            "# raidee-server — généré par `raidee-server init`.\n# Le serveur ne détient aucun identifiant vers la prod (I11) et n'exécute rien (I2).\n\n{body}"
+            "# raidee-server — généré par `raidee server init`.\n# Le serveur ne détient aucun identifiant vers la prod (I11) et n'exécute rien (I2).\n\n{body}"
         ),
         0o640,
     )?;
@@ -228,7 +228,7 @@ fn init(config: &Path, url: &str, listen: &str, data_dir: &Path, admin: &str, re
     println!("  données      {}", data_dir.display());
     println!("  jeton {admin:<7} {token}   (affiché une seule fois)\n");
     println!("Prochaines étapes :");
-    println!("  raidee-server serve --config {}", config.display());
+    println!("  raidee server serve --config {}", config.display());
     println!("  raidee login {url} --fingerprint {fp} --token-file <fichier contenant le jeton>");
     println!("  raidee join-token create <nom-du-raidlet>");
     Ok(())
@@ -275,9 +275,14 @@ async fn serve(app: Arc<App>) -> Result<(), String> {
     axum_server::bind_rustls(addr, tls).serve(router.into_make_service()).await.map_err(|e| e.to_string())
 }
 
-fn main() -> ExitCode {
+/// Point d'entrée de `raidee server …` (appelé par le binaire `raidee`).
+pub fn main_from<I, T>(args: I) -> ExitCode
+where
+    I: IntoIterator<Item = T>,
+    T: Into<std::ffi::OsString> + Clone,
+{
     let _ = raidee_trust::tls::provider().install_default();
-    let cli = Cli::parse();
+    let cli = Cli::parse_from(args);
     let _ = &cli.global;
     match cli.cmd {
         Cmd::Completion { shell } => {

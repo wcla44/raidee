@@ -6,7 +6,7 @@
 # Variables (toutes facultatives) :
 #   RAIDEE_VERSION      tag à installer (ex. v0.3.0) ; défaut : la dernière release
 #   RAIDEE_COMPONENTS   binaires, séparés par des espaces ; défaut : raidee (la CLI)
-#                       parmi : raidee raidlet raidee-server raidee-native
+#                       parmi : raidee (CLI et `raidee server`) raidlet raidee-executor
 #   RAIDEE_INSTALL_DIR  dossier cible ; défaut : /usr/local/bin en root, sinon ~/.local/bin
 #   RAIDEE_DOWNLOAD_URL base des téléchargements (miroir) ; défaut : releases GitHub du dépôt
 #
@@ -44,8 +44,8 @@ main() {
 
   for c in $components; do
     case "$c" in
-      raidee | raidlet | raidee-server | raidee-native) ;;
-      *) die "composant inconnu : $c (raidee, raidlet, raidee-server, raidee-native)" ;;
+      raidee | raidlet | raidee-executor) ;;
+      *) die "composant inconnu : $c (raidee, raidlet, raidee-executor)" ;;
     esac
   done
 

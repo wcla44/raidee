@@ -6,9 +6,9 @@
 ## Context
 
 A raidee fleet consists of a server, raidlets on hosts (some of them behind a bastion),
-in-cluster raidlets, `raidee-native` instances and CLIs. We need to know what is out of date
+in-cluster raidlets, `raidee-executor` instances and CLIs. We need to know what is out of date
 ("check for updates") and to update without hand-copying binaries. But an update
-replaces a privileged binary: the raidlet reads the whole host, `raidee-native` is root. An update
+replaces a privileged binary: the raidlet reads the whole host, `raidee-executor` is root. An update
 channel is therefore the best possible backdoor, and it must not become one.
 
 ## Decision
@@ -29,9 +29,9 @@ channel is therefore the best possible backdoor, and it must not become one.
 4. **Check for updates**: `GET /api/v1/updates` and `raidee upgrade --check` report the available
    version, the server's version, each raidlet's version (announced in its `Hello`) and the
    command to run (exit code 10 if something is out of date). `raidlet upgrade --check` and
-   `raidee-server upgrade --check` do the same locally.
-5. **Application, by a human**: `sudo raidlet upgrade` (also updates `raidee-native`
-   if installed, the executor before the raidlet), `sudo raidee-server upgrade`, `raidee upgrade`
+   `raidee server upgrade --check` do the same locally.
+5. **Application, by a human**: `sudo raidlet upgrade` (also updates `raidee-executor`
+   if installed, the executor before the raidlet), `sudo raidee server upgrade`, `raidee upgrade`
    (the CLI itself). Each one re-verifies signature, version (strictly newer), sha256 and
    size, runs the new binary (`--version` must report the signed version), then swaps it
    atomically (`rename`), keeping the old one as `.previous`. In-cluster raidlets are updated

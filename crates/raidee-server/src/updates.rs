@@ -144,7 +144,7 @@ pub async fn status(State(app): State<Shared>, h: HeaderMap) -> Result<Json<serd
     })))
 }
 
-/// `raidee-server upgrade` (local, root) : installe la release publiée sur ce serveur.
+/// `raidee server upgrade` (local, root) : installe la release publiée sur ce serveur.
 pub fn upgrade_local(app: &Shared, check: bool, yes: bool, restart: bool) -> Result<(), String> {
     let key = app.cfg.server.release_key.clone().ok_or("aucune clé de release dans server.toml ([server] release_key)")?;
     let raw = std::fs::read(dir(app).join("manifest.json")).map_err(|_| "aucune release publiée sur ce serveur".to_string())?;
@@ -152,17 +152,18 @@ pub fn upgrade_local(app: &Shared, check: bool, yes: bool, restart: bool) -> Res
     verify_manifest(&key, &m).map_err(|_| "manifeste non signé par la clé de release : refus".to_string())?;
     let cur = env!("CARGO_PKG_VERSION");
     if !is_newer(&m.version, cur) {
-        println!("✓ raidee-server {cur} est à jour (release publiée : {})", m.version);
+        println!("✓ raidee server {cur} est à jour (release publiée : {})", m.version);
         return Ok(());
     }
-    println!("↑ raidee-server {cur} → {}", m.version);
+    println!("↑ raidee server {cur} → {}", m.version);
     if check {
         return Ok(());
     }
-    if !yes && !crate::confirm(&format!("Installer raidee-server {} et redémarrer le service ?", m.version)) {
+    if !yes && !crate::confirm(&format!("Installer raidee {} (server) et redémarrer le service ?", m.version)) {
         return Err("annulé".into());
     }
-    let name = raidee_trust::release::artifact_name("raidee-server");
+    // le serveur est livré dans le binaire `raidee` (ADR 0020)
+    let name = raidee_trust::release::artifact_name("raidee");
     let b = std::fs::read(dir(app).join(&name)).map_err(|_| format!("fichier absent : {name}"))?;
     raidee_trust::release::check_artifact(&m, &name, &b)?;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;

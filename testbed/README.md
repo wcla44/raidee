@@ -5,7 +5,7 @@ admin API on localhost, `docker.sock`-style socket, abstract socket). Everything
 containers; no access to any real infrastructure.
 
 ```sh
-cargo build --release -p raidee-server -p raidlet -p raidee-cli
+cargo build --release -p raidee-cli -p raidlet -p raidee-executor
 testbed/up.sh                                   # server + srv1..3 (displays the fingerprint and the admin token)
 export RAIDEE_CONFIG_DIR=$PWD/testbed/.raidee     # does not use ~/.config/raidee
 raidee login https://<ip>:8443 --fingerprint sha256:… --token-file testbed/.raidee/admin.token --name j1

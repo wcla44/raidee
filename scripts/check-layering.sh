@@ -24,8 +24,14 @@ done
 deny raidee-sandbox raidee-caps "la sandbox reçoit ses capacités, elle ne les choisit pas"
 # L'exécuteur privilégié (seul composant qui écrit) ne connaît que le protocole et la confiance ;
 # et aucun composant de lecture n'embarque son code (le raidlet lui parle par une socket).
-for c in $EXEC raidee-cli-kit; do deny raidee-native "$c" "l'exécuteur privilégié est minimal"; done
-for c in raidlet raidee-server raidee-cli $EXEC; do deny "$c" raidee-native "le code d'écriture reste dans raidee-native"; done
+for c in $EXEC raidee-cli-kit; do deny raidee-executor "$c" "l'exécuteur privilégié est minimal"; done
+for c in raidlet raidee-server raidee-cli $EXEC; do deny "$c" raidee-executor "le code d'écriture reste dans raidee-executor"; done
+# Le binaire `raidee` (CLI + server, ADR 0020) ne part jamais en production : il n'embarque ni le
+# raidlet ni l'exécuteur, qui restent des binaires séparés et minimaux.
+deny raidee-cli raidlet "le raidlet est un binaire séparé (ADR 0020)"
+deny raidee-cli raidee-executor "l'exécuteur est un binaire séparé (ADR 0020)"
+deny raidlet raidee-server "le raidlet n'embarque pas le serveur (ADR 0020)"
+deny raidlet raidee-cli "le raidlet n'embarque pas la CLI (ADR 0020)"
 # Le protocole est une feuille.
 for c in raidee-plugin-api raidee-caps raidee-sandbox raidee-trust; do deny raidee-proto "$c" "proto est une feuille"; done
 [ $fail = 0 ] && echo "couches OK"

@@ -1,0 +1,5 @@
+current = "j1"
+
+[contexts.j1]
+url = "https://172.17.0.3:8443"
+fingerprint = "sha256:dc91771aefd7e015071308ec151d94d4b520b37fa1eee59922a7f11b0b3012db"

@@ -1,4 +1,4 @@
-# raidee-server en conteneur (généré par `raidee-server gen compose`).
+# raidee-server en conteneur (généré par `raidee server gen compose`).
 # docker compose -f raidee-server.compose.yaml up -d
 services:
   raidee-server:

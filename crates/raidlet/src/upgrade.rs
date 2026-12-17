@@ -1,4 +1,4 @@
-//! `raidlet upgrade` : mise à jour du raidlet (et de `raidee-native` s'il est installé) depuis son
+//! `raidlet upgrade` : mise à jour du raidlet (et de `raidee-executor` s'il est installé) depuis son
 //! serveur (ADR 0016). Commande d'ADMINISTRATION, lancée par un humain en root comme `install` ;
 //! le démon, lui, n'écrit jamais rien.
 //!
@@ -50,7 +50,7 @@ pub fn upgrade(cfg: &Config, native_bin: &Path, check: bool, yes: bool, restart:
     let cur = env!("CARGO_PKG_VERSION").to_string();
     for (comp, bin, v, unit) in [
         ("raidlet", me, Some(cur), "raidlet.service"),
-        ("raidee-native", native_bin.to_path_buf(), installed_version(native_bin), "raidee-native.service"),
+        ("raidee-executor", native_bin.to_path_buf(), installed_version(native_bin), "raidee-executor.service"),
     ] {
         let Some(v) = v else { continue }; // composant non installé
         if is_newer(&m.version, &v) {

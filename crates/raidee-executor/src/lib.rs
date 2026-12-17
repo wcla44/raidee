@@ -251,7 +251,7 @@ pub fn run_shell(script: &str, timeout: Duration) -> Reply {
     let (err, t2) = he.join().unwrap_or_default();
     let mut stderr = String::from_utf8_lossy(&err).into_owned();
     if timed_out {
-        stderr.push_str(&format!("\n[raidee-native] délai de {} s dépassé : groupe de processus tué", timeout.as_secs()));
+        stderr.push_str(&format!("\n[raidee-executor] délai de {} s dépassé : groupe de processus tué", timeout.as_secs()));
     }
     let exit = if timed_out { 124 } else { status.and_then(|s| s.code()).unwrap_or(128) };
     Reply {
@@ -273,7 +273,7 @@ mod tests {
 
     fn setup(rings: &[&str]) -> (Native, Keypair, PathBuf) {
         let server = Keypair::generate();
-        let dir = std::env::temp_dir().join(format!("raidee-native-test-{}", raidee_trust::random_b64(6)));
+        let dir = std::env::temp_dir().join(format!("raidee-executor-test-{}", raidee_trust::random_b64(6)));
         let mut target = BTreeMap::new();
         target.insert("n1".to_string(), Target { rings: rings.iter().map(|r| r.to_string()).collect() });
         let cfg = Config { raidlet: Main { name: "r1".into(), server_signing_key: server.public_b64(), max_mission_ttl_s: 600 }, target };
@@ -329,7 +329,7 @@ mod tests {
     #[test]
     fn refuses_what_it_must() {
         let (mut n, s, _) = setup(&["sandbox", "native"]);
-        let mark = std::env::temp_dir().join(format!("raidee-native-pwned-{}", raidee_trust::random_b64(6)));
+        let mark = std::env::temp_dir().join(format!("raidee-executor-pwned-{}", raidee_trust::random_b64(6)));
         let script = format!("touch {}", mark.display());
         // signature d'un autre serveur
         let other = Keypair::generate();

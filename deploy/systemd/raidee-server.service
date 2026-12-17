@@ -1,11 +1,11 @@
-# raidee-server : le central (généré par `raidee-server init` / `raidee-server gen systemd`).
+# raidee-server : le central (généré par `raidee server init` / `raidee server gen systemd`).
 [Unit]
 Description=raidee-server — central de raidee (n'exécute rien)
 After=network-online.target
 Wants=network-online.target
 
 [Service]
-ExecStart=/usr/local/bin/raidee-server serve --config /etc/raidee-server/server.toml
+ExecStart=/usr/local/bin/raidee server serve --config /etc/raidee-server/server.toml
 Restart=always
 RestartSec=5s
 DynamicUser=yes

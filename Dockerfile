@@ -1,4 +1,5 @@
-# raidee — binaires musl statiques et images `scratch` du raidlet et de raidee-server.
+# raidee — binaires musl statiques (raidee = CLI + server, raidlet, raidee-executor ; ADR 0020)
+# et images `scratch` du raidlet et du serveur.
 #   docker build --target raidlet|raidee-server .                 → images
 #   docker buildx build --target binaries --output type=local,dest=dist .   → binaires (releases)
 #
@@ -32,12 +33,11 @@ RUN --mount=type=cache,id=raidee-cargo-registry,target=/usr/local/cargo/registry
     --mount=type=cache,id=raidee-cargo-git,target=/usr/local/cargo/git \
     --mount=type=cache,id=raidee-target,target=/src/target \
     cargo build --release --locked --target x86_64-unknown-linux-musl \
-      -p raidlet -p raidee-server -p raidee-cli -p raidee-native \
+      -p raidlet -p raidee-cli -p raidee-executor \
  && mkdir -p /out \
  && cp target/x86_64-unknown-linux-musl/release/raidlet \
-       target/x86_64-unknown-linux-musl/release/raidee-server \
        target/x86_64-unknown-linux-musl/release/raidee \
-       target/x86_64-unknown-linux-musl/release/raidee-native /out/
+       target/x86_64-unknown-linux-musl/release/raidee-executor /out/
 
 # ── binaires seuls (assets des releases GitHub) ─────────────────────────────────
 FROM scratch AS binaries
@@ -54,10 +54,9 @@ CMD ["serve", "--config", "/etc/raidlet/raidlet.toml"]
 # ── raidee-server ──────────────────────────────────────────────────────────────
 FROM scratch AS raidee-server
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
-COPY --from=build /out/raidee-server /usr/local/bin/raidee-server
-# la CLI accompagne le serveur (administration depuis le conteneur : `raidee-server admin …`)
+# un seul binaire : `raidee server …` est le serveur, le reste est la CLI d'administration
 COPY --from=build /out/raidee /usr/local/bin/raidee
 USER 65532:65532
 EXPOSE 8443
-ENTRYPOINT ["/usr/local/bin/raidee-server"]
-CMD ["serve", "--config", "/etc/raidee-server/server.toml"]
+ENTRYPOINT ["/usr/local/bin/raidee"]
+CMD ["server", "serve", "--config", "/etc/raidee-server/server.toml"]

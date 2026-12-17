@@ -32,6 +32,6 @@ which limits who can read and review it.
   separation strings, and old join tokens (`raidy-join-…`) are refused. Server, raidlets and CLI
   must be upgraded together, raidlets re-enrolled with new join tokens, and releases re-signed.
 - Operators must rename: systemd units (`raidy-server.service` → `raidee-server.service`,
-  `raidy-native.service` → `raidee-native.service`), environment variables (`RAIDY_*` →
+  `raidy-native.service` → `raidee-executor.service`), environment variables (`RAIDY_*` →
   `RAIDEE_*`), the CLI config directory and contexts, the Kubernetes namespace and images.
 - The web UI screenshots showed the old name and were removed; they are to be regenerated.

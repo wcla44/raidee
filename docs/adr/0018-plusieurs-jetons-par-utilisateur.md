@@ -5,7 +5,7 @@
 
 ## Context
 Each user had exactly one token (`users.token_hash`). Only the local administrator on the server
-host could replace it (`raidee-server admin user-token`), which revoked it everywhere at once. A
+host could replace it (`raidee server admin user-token`), which revoked it everywhere at once. A
 user could not use separate tokens per machine (laptop, CI, an AI agent's MCP bridge), could not
 renew a token they suspect leaked, and losing a token required shell access to the server.
 
@@ -18,7 +18,7 @@ renew a token they suspect leaked, and losing a token required shell access to t
   (replace the token used for the call, atomically), `POST /api/v1/me/tokens/{id}/revoke`.
   CLI: `raidee token ls | create | rotate | revoke`. `rotate` stores the new token in the context.
 - Every store query is filtered by the authenticated principal, never by a name from the request.
-- Local administration: `raidee-server admin user-token <name>` now issues an **additional**
+- Local administration: `raidee server admin user-token <name>` now issues an **additional**
   token (`--replace` revokes all the others, for a compromised account); `admin user-tokens` lists.
 - Creation, rotation and revocation are audited with ids and labels, never token values.
 - Existing databases are migrated on open, in one transaction: each `users.token_hash` becomes the

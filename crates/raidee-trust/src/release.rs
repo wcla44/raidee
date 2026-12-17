@@ -1,7 +1,7 @@
 //! Releases signées : manifeste, vérification, remplacement d'un binaire (ADR 0016).
 //!
 //! **Code de sécurité.** Une mise à jour remplace un binaire qui tourne avec des droits (lecture de
-//! tout l'hôte pour le raidlet, root pour `raidee-native`). Ce module empêche :
+//! tout l'hôte pour le raidlet, root pour `raidee-executor`). Ce module empêche :
 //! - d'installer un binaire non signé par la **clé de release** — une clé DISTINCTE de celle du
 //!   serveur, détenue hors de la prod : un serveur compromis ne peut pas pousser de binaire ;
 //! - d'installer un fichier dont le contenu ne correspond pas au manifeste (sha256, taille) ;
@@ -160,7 +160,7 @@ mod tests {
         // contenu substitué : refusé
         assert!(check_artifact(&m, "raidlet-x86_64-linux", b"binaire").is_ok());
         assert!(check_artifact(&m, "raidlet-x86_64-linux", b"binairf").is_err());
-        assert!(check_artifact(&m, "raidee-native-x86_64-linux", b"binaire").is_err());
+        assert!(check_artifact(&m, "raidee-executor-x86_64-linux", b"binaire").is_err());
     }
 
     #[test]

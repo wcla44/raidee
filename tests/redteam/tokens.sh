@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Bout en bout des jetons multiples (ADR 0018), sans Docker ni root : un raidee-server local dans un
+# Bout en bout des jetons multiples (ADR 0018), sans Docker ni root : un `raidee server` local dans un
 # dossier temporaire. Cas nominaux ET cas d'attaque (ce qui doit être refusé ET rester sans effet).
 # Usage : cargo build --release && tests/redteam/tokens.sh
 set -uo pipefail
 R=$(cd "$(dirname "$0")/../.." && pwd)
 # le shell nix construit dans target/nix (CARGO_TARGET_DIR)
 B=${B:-$R/${CARGO_TARGET_DIR:-target}/release}
-for b in raidee raidee-server; do
+for b in raidee; do
   # sans binaire, tous les cas « refusé » passeraient pour de faux succès
   [ -x "$B/$b" ] || { echo "binaire absent : $B/$b (cargo build --release)" >&2; exit 2; }
 done
@@ -25,10 +25,10 @@ pids=()
 cleanup() { for p in "${pids[@]}"; do kill "$p" 2>/dev/null; done; }
 trap cleanup EXIT
 
-"$B/raidee-server" init --url "https://127.0.0.1:$PORT" --listen "127.0.0.1:$PORT" --data-dir "$E/srv" -c "$E/server.toml" >"$E/init.txt" 2>&1
+"$B/raidee" server init --url "https://127.0.0.1:$PORT" --listen "127.0.0.1:$PORT" --data-dir "$E/srv" -c "$E/server.toml" >"$E/init.txt" 2>&1
 grep -oE "raidee_[A-Za-z0-9_-]{20,}" "$E/init.txt" | head -1 >"$E/admin.token"
 FP=$(grep -o "sha256:[0-9a-f]*" "$E/init.txt" | head -1)
-"$B/raidee-server" serve -c "$E/server.toml" >"$E/server.log" 2>&1 &
+"$B/raidee" server serve -c "$E/server.toml" >"$E/server.log" 2>&1 &
 pids+=($!)
 sleep 1
 as admin login "https://127.0.0.1:$PORT" --fingerprint "$FP" --token-file "$E/admin.token" --name e2e >/dev/null
@@ -68,10 +68,10 @@ expect "17e jeton : refusé (maximum 16)" "$(works as bob token create --label d
 expect "un jeton inconnu ne crée rien" "$(works with bob raidee_faux token create)" refusé
 
 echo "── administration locale"
-"$B/raidee-server" admin user-token alice --label perdu -c "$E/server.toml" >"$E/alice3.token" 2>/dev/null
+"$B/raidee" server admin user-token alice --label perdu -c "$E/server.toml" >"$E/alice3.token" 2>/dev/null
 expect "l'admin local émet un jeton de plus" "$(works with alice "$(cat "$E/alice3.token")" targets)" accepté
 expect "… sans révoquer les autres" "$(works as alice targets)" accepté
-"$B/raidee-server" admin user-token alice --label neuf --replace -c "$E/server.toml" >"$E/alice4.token" 2>/dev/null
+"$B/raidee" server admin user-token alice --label neuf --replace -c "$E/server.toml" >"$E/alice4.token" 2>/dev/null
 expect "--replace révoque tous les autres" "$(works as alice targets)" refusé
 expect "… et garde le nouveau" "$(works with alice "$(cat "$E/alice4.token")" targets)" accepté
 
@@ -79,7 +79,7 @@ echo "── audit"
 EV=$(as admin audit -o json 2>/dev/null | python3 -c 'import sys,json; print(" ".join(sorted({e["event"] for e in json.load(sys.stdin) if e["event"].startswith("token.")})))')
 expect "création, rotation, révocation auditées" "$EV" "token.created token.revoked token.rotated"
 expect "aucune valeur de jeton dans l'audit" "$(as admin audit -o json 2>/dev/null | grep -c raidee_)" 0
-expect "chaîne d'audit intacte" "$(works "$B/raidee-server" admin audit-verify -c "$E/server.toml")" accepté
+expect "chaîne d'audit intacte" "$(works "$B/raidee" server admin audit-verify -c "$E/server.toml")" accepté
 
 echo
 echo "$pass ok, $fail en échec"

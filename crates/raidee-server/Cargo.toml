@@ -7,9 +7,6 @@ license.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
-[[bin]]
-name = "raidee-server"
-path = "src/main.rs"
 
 [dependencies]
 raidee-proto.workspace = true

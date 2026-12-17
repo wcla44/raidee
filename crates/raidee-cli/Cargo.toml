@@ -12,6 +12,7 @@ name = "raidee"
 path = "src/main.rs"
 
 [dependencies]
+raidee-server = { path = "../raidee-server" }
 raidee-proto.workspace = true
 raidee-cli-kit.workspace = true
 clap.workspace = true

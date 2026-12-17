@@ -9,8 +9,8 @@ Each stage has an **exit criterion**. The next one does not start before it is m
 | **v2** | `k8s-ro`, `sql-ro`, `redis-ro` | a k8s incident and a database incident replayed end to end |
 | **v3** | `snapshot` and diffs | `snapshot --diff` is the first useful call on N replayed incidents |
 | **v4** | incoming alerts (Alertmanager/Grafana webhook) → pre-diagnosis; `findings` | a pre-diagnosis attached to a real alert, judged useful by the on-call |
-| **done (ADR 0015)** | `native` ring: proposals inbox, human approval (CLI, web UI), raidlet groups and `off` / `human` / `danger` policies, privileged executor `raidee-native` | `tests/redteam/inbox.sh`; attack tests for the raidlet and `raidee-native` |
-| **later** | approval signed by the human (personal key, WebAuthn) verified by `raidee-native`; notification channels; plugins as WASM components | — |
+| **done (ADR 0015)** | `native` ring: proposals inbox, human approval (CLI, web UI), raidlet groups and `off` / `human` / `danger` policies, privileged executor `raidee-executor` | `tests/redteam/inbox.sh`; attack tests for the raidlet and `raidee-executor` |
+| **later** | approval signed by the human (personal key, WebAuthn) verified by `raidee-executor`; notification channels; plugins as WASM components | — |
 | **never** | home-made intrusion detection (ADR 0006), write capabilities in the raidlet (I1) | — |
 
 ## Target test environment
@@ -27,7 +27,7 @@ on SSH servers**, **1 "obs" raidlet** (Grafana + Graylog). See `docs/deploy.md`.
 ## J1 status (2026-12-16)
 
 Done and verified on the testbed (`testbed/`, 3 nodes):
-- `raidee-server init`, token enrollment (single use, automatic or manual approval),
+- `raidee server init`, token enrollment (single use, automatic or manual approval),
   pinned TLS, signed challenge bound to the certificate, signed missions and results, automatic reconnection;
 - `raidee`: login, status, targets, describe, tools, run, sh, join-token, raidlet ls/approve/revoke,
   user, audit (including `--verify`), mcp stdio/install;

@@ -44,7 +44,7 @@
 ## Current limitations
 
 - Self-signed certificate: the browser warns about it. Eventually: a certificate from the internal
-  CA (`raidee-server init --tls files`, to be implemented) or a reverse proxy.
+  CA (`raidee server init --tls files`, to be implemented) or a reverse proxy.
 - No human approval (`native` ring) in the UI yet, nor incoming alerts.
 
 ## Inbox: approving write actions

@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/*", "plugins/*"]
 
 [workspace.package]
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 license = "Apache-2.0"
 rust-version = "1.85"
@@ -41,7 +41,7 @@ wasmux = { git = "https://github.com/Marlinski/wasmux", rev = "5171cc56c5b41526b
 raidee-proto = { path = "crates/raidee-proto" }
 raidee-cli-kit = { path = "crates/raidee-cli-kit" }
 raidee-trust = { path = "crates/raidee-trust" }
-raidee-native = { path = "crates/raidee-native" }
+raidee-executor = { path = "crates/raidee-executor" }
 raidee-plugin-api = { path = "crates/raidee-plugin-api" }
 raidee-caps = { path = "crates/raidee-caps" }
 raidee-sandbox = { path = "crates/raidee-sandbox" }

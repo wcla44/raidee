@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Bout en bout des mises à jour signées (ADR 0016), sans root : une flotte « ancienne » (serveur,
-# raidlet, raidee-native, CLI) passe à la release construite et publiée ; puis les attaques.
+# raidlet, raidee-executor, CLI) passe à la release construite et publiée ; puis les attaques.
+# Trois binaires (ADR 0020) : raidee (CLI + `raidee server`), raidlet, raidee-executor.
 # Usage : tests/redteam/upgrade.sh <dossier des binaires anciens> [<dossier des binaires neufs>]
 #   (les deux jeux doivent annoncer des versions différentes, le neuf étant le plus récent)
 set -uo pipefail
@@ -23,17 +24,17 @@ echo "flotte $V_OLD → release $V_NEW  ($E)"
 
 # ── flotte « installée » : copies des anciens binaires ──────────────────────────────────────
 mkdir -p "$E/bin"
-cp "$OLD"/{raidee,raidlet,raidee-server,raidee-native} "$E/bin/"
+cp "$OLD"/{raidee,raidlet,raidee-executor} "$E/bin/"
 I=$E/bin
 as() { RAIDEE_CONFIG_DIR=$E/cli "$I/raidee" "$@"; }
 "$NEW/raidee" release keygen --out "$E/release.key" >"$E/release.pub" 2>/dev/null
 "$NEW/raidee" release keygen --out "$E/evil.key" >"$E/evil.pub" 2>/dev/null
 RK=$(cat "$E/release.pub")
-"$I/raidee-server" init --url "https://127.0.0.1:$PORT" --listen "127.0.0.1:$PORT" --data-dir "$E/srv" -c "$E/server.toml" >"$E/init.txt" 2>&1
+"$I/raidee" server init --url "https://127.0.0.1:$PORT" --listen "127.0.0.1:$PORT" --data-dir "$E/srv" -c "$E/server.toml" >"$E/init.txt" 2>&1
 sed -i "s|^\[server\]$|[server]\nrelease_key = \"$RK\"|" "$E/server.toml"
 grep -oE "raidee_[A-Za-z0-9_-]{20,}" "$E/init.txt" | head -1 >"$E/admin.token"
 FP=$(grep -o "sha256:[0-9a-f]*" "$E/init.txt" | head -1)
-"$I/raidee-server" serve -c "$E/server.toml" >"$E/server.log" 2>&1 &
+"$I/raidee" server serve -c "$E/server.toml" >"$E/server.log" 2>&1 &
 pids+=($!)
 sleep 1
 as login "https://127.0.0.1:$PORT" --fingerprint "$FP" --token-file "$E/admin.token" --name e2e --release-key "$RK" >/dev/null
@@ -49,7 +50,7 @@ sleep 2
 echo "━━ release : construction signée et publication"
 expect "rien de publié : --check ne signale rien" "$(as upgrade --check -o json >/dev/null 2>&1; echo $?)" 0
 "$NEW/raidee" release build --key "$E/release.key" --version "$V_NEW" --out "$E/rel" \
-  raidlet="$NEW/raidlet" raidee-native="$NEW/raidee-native" raidee-server="$NEW/raidee-server" raidee="$NEW/raidee" >/dev/null 2>&1
+  raidlet="$NEW/raidlet" raidee-executor="$NEW/raidee-executor" raidee="$NEW/raidee" >/dev/null 2>&1
 expect "construction refusée si un binaire n'annonce pas la version" \
   "$("$NEW/raidee" release build --key "$E/release.key" --version 9.9.9 --out "$E/bad" raidlet="$NEW/raidlet" >/dev/null 2>&1; echo $?)" 2
 expect "publication" "$(as release publish "$E/rel" >/dev/null 2>&1; echo $?)" 0
@@ -57,15 +58,16 @@ as upgrade --check -o table 2>/dev/null | sed 's/^/    /'
 expect "--check : mises à jour signalées (code 10)" "$(as upgrade --check -o json >/dev/null 2>&1; echo $?)" 10
 
 echo "━━ application"
-"$I/raidlet" upgrade --yes --no-restart --native-bin "$I/raidee-native" -c "$E/rl/raidlet.toml" >/dev/null 2>&1
+"$I/raidlet" upgrade --yes --no-restart --native-bin "$I/raidee-executor" -c "$E/rl/raidlet.toml" >/dev/null 2>&1
 expect "raidlet mis à jour" "$(ver "$I/raidlet")" "$V_NEW"
-expect "raidee-native mis à jour avec lui" "$(ver "$I/raidee-native")" "$V_NEW"
+expect "raidee-executor mis à jour avec lui" "$(ver "$I/raidee-executor")" "$V_NEW"
 expect "ancien raidlet gardé pour retour arrière" "$(ver "$I/raidlet.previous")" "$V_OLD"
-"$I/raidee-server" upgrade --yes --no-restart -c "$E/server.toml" >/dev/null 2>&1
-expect "raidee-server mis à jour" "$(ver "$I/raidee-server")" "$V_NEW"
-as upgrade --yes >/dev/null 2>&1
-expect "CLI mise à jour" "$(ver "$I/raidee")" "$V_NEW"
-expect "deuxième passage : rien à faire" "$("$I/raidlet" upgrade --check --native-bin "$I/raidee-native" -c "$E/rl/raidlet.toml" >/dev/null 2>&1; echo $?)" 0
+"$I/raidee" server upgrade --yes --no-restart -c "$E/server.toml" >/dev/null 2>&1
+expect "raidee (server + CLI) mis à jour par raidee server upgrade" "$(ver "$I/raidee")" "$V_NEW"
+expect "ancien raidee gardé pour retour arrière" "$(ver "$I/raidee.previous")" "$V_OLD"
+expect "la CLI, même binaire, n'a plus rien à faire" "$(as upgrade --yes >/dev/null 2>&1; echo $?)" 0
+expect "… et reste à la nouvelle version" "$(ver "$I/raidee")" "$V_NEW"
+expect "deuxième passage : rien à faire" "$("$I/raidlet" upgrade --check --native-bin "$I/raidee-executor" -c "$E/rl/raidlet.toml" >/dev/null 2>&1; echo $?)" 0
 
 echo "━━ attaques : refusées et sans effet"
 cp "$OLD/raidlet" "$I/raidlet"

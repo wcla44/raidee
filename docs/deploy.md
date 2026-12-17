@@ -19,7 +19,7 @@ a single configuration file by hand.
 
 ```sh
 # 1. The server
-raidee-server init --url https://raidee.example.internal:8443
+raidee server init --url https://raidee.example.internal:8443
 #   → keys, self-signed certificate (fingerprint displayed), commented server.toml, systemd unit,
 #     first admin's token, next steps
 systemctl enable --now raidee-server
@@ -139,7 +139,7 @@ authenticates, records and attributes the session.
 
 ## The server
 
-- **systemd**: `raidee-server init` installs `deploy/systemd/raidee-server.service` (DynamicUser, no capability).
+- **systemd**: `raidee server init` installs `deploy/systemd/raidee-server.service` (DynamicUser, no capability).
 - **container**: `deploy/compose/raidee-server.compose.yaml` (read-only, non-root, `cap_drop: ALL`).
 - **Kubernetes**: chart to come.
 

@@ -38,7 +38,7 @@ any write. Hence **raidlet groups** (environments: prod, staging, dev…) carryi
    (`rings = ["sandbox", "native"]`) AND if `[raidlet] native_socket` is set. The server cannot
    enable it remotely. The Kubernetes chart never enables it.
 5. **Privilege separation**: the raidlet stays unprivileged and WITHOUT writes; it verifies
-   (`raidee_trust::check_approval`) then forwards over a Unix socket to **`raidee-native`**, a separate crate and
+   (`raidee_trust::check_approval`) then forwards over a Unix socket to **`raidee-executor`**, a separate crate and
    service (root), which **re-verifies everything** itself (signature with the pinned key,
    recipient, local ceiling, approval, script ↔ hash, time window) and keeps a
    **persistent registry of executed proposals** (never twice, even after a restart),
@@ -67,7 +67,7 @@ any write. Hence **raidlet groups** (environments: prod, staging, dev…) carryi
 - **Accepted limitation**: the approval proof is attested by the server. A compromised server
   can therefore have anything executed on the targets that have enabled the native ring. Next
   step: signing of the approval by the human themselves (personal key, WebAuthn),
-  verified by `raidee-native` against a local list of approvers.
+  verified by `raidee-executor` against a local list of approvers.
 - `danger` removes the last human from the loop: reserve it for disposable environments. The
   CLI and the UI display it in red; the agent sees it in `targets`.
-- New binary to deploy (`raidee-native`) where fixes are wanted; nowhere else.
+- New binary to deploy (`raidee-executor`) where fixes are wanted; nowhere else.

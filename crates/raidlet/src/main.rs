@@ -61,7 +61,7 @@ enum Cmd {
         #[arg(long)]
         release_key: Option<String>,
     },
-    /// Mettre à jour le raidlet (et raidee-native s'il est installé) depuis la release publiée sur
+    /// Mettre à jour le raidlet (et raidee-executor s'il est installé) depuis la release publiée sur
     /// son serveur, signée par la clé de release épinglée. En root ; code 10 si une mise à jour existe (--check).
     Upgrade {
         /// Seulement vérifier s'il y a une mise à jour.
@@ -74,7 +74,7 @@ enum Cmd {
         #[arg(long)]
         no_restart: bool,
         /// Exécuteur privilégié à mettre à jour aussi, s'il existe.
-        #[arg(long, default_value = "/usr/local/bin/raidee-native")]
+        #[arg(long, default_value = "/usr/local/bin/raidee-executor")]
         native_bin: PathBuf,
     },
     /// S'enrôler seulement (la configuration existe déjà).

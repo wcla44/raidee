@@ -82,7 +82,7 @@ jobs:
         run: |
           set -eu
           mkdir dist
-          for b in raidlet raidee raidee-server raidee-native; do
+          for b in raidee raidlet raidee-executor; do
             install -m 0755 "out/$b" "dist/$b-x86_64-linux"
           done
           file dist/*

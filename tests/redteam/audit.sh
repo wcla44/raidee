@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Bout en bout de la traçabilité (ADR 0019), sans Docker ni root : un raidee-server et un raidlet
+# Bout en bout de la traçabilité (ADR 0019), sans Docker ni root : un `raidee server` et un raidlet
 # locaux dans un dossier temporaire. Ce qui doit être gardé, et ce qui doit être refusé ET tracé.
 # Usage : cargo build --release && tests/redteam/audit.sh
 set -uo pipefail
 R=$(cd "$(dirname "$0")/../.." && pwd)
 # le shell nix construit dans target/nix (CARGO_TARGET_DIR)
 B=${B:-$R/${CARGO_TARGET_DIR:-target}/release}
-for b in raidee raidee-server raidlet; do
+for b in raidee raidlet; do
   # sans binaire, tous les cas « refusé » passeraient pour de faux succès
   [ -x "$B/$b" ] || { echo "binaire absent : $B/$b (cargo build --release)" >&2; exit 2; }
 done
@@ -28,10 +28,10 @@ cleanup() { for p in "${pids[@]}"; do kill "$p" 2>/dev/null; done; }
 trap cleanup EXIT
 
 # ── banc : serveur, utilisateurs, un raidlet ────────────────────────────────────────────────
-"$B/raidee-server" init --url "https://127.0.0.1:$PORT" --listen "127.0.0.1:$PORT" --data-dir "$E/srv" -c "$E/server.toml" >"$E/init.txt" 2>&1
+"$B/raidee" server init --url "https://127.0.0.1:$PORT" --listen "127.0.0.1:$PORT" --data-dir "$E/srv" -c "$E/server.toml" >"$E/init.txt" 2>&1
 grep -oE "raidee_[A-Za-z0-9_-]{20,}" "$E/init.txt" | head -1 >"$E/admin.token"
 FP=$(grep -o "sha256:[0-9a-f]*" "$E/init.txt" | head -1)
-"$B/raidee-server" serve -c "$E/server.toml" >"$E/server.log" 2>&1 &
+"$B/raidee" server serve -c "$E/server.toml" >"$E/server.log" 2>&1 &
 pids+=($!)
 sleep 1
 as admin login "https://127.0.0.1:$PORT" --fingerprint "$FP" --token-file "$E/admin.token" --name e2e >/dev/null
@@ -93,7 +93,7 @@ sleep 2
 expect "déconnexion du raidlet auditée" "$(count raidlet.disconnected)" 1
 
 echo "── intégrité"
-expect "chaîne d'audit intacte" "$(works "$B/raidee-server" admin audit-verify -c "$E/server.toml")" accepté
+expect "chaîne d'audit intacte" "$(works "$B/raidee" server admin audit-verify -c "$E/server.toml")" accepté
 
 echo
 echo "$pass ok, $fail en échec"

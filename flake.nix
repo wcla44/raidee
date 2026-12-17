@@ -101,15 +101,15 @@
             '';
           });
           raidee = mk { pname = "raidee"; package = "raidee-cli"; };
-          raidee-server = mk { pname = "raidee-server"; package = "raidee-server"; };
-          raidee-native = mk { pname = "raidee-native"; package = "raidee-native"; };
-          image = { name, bin, cmd }:
+          raidee-executor = mk { pname = "raidee-executor"; package = "raidee-executor"; };
+          # `exe` : le binaire lancé (le serveur est `raidee server`, ADR 0020)
+          image = { name, bin, exe ? name, cmd }:
             pkgs.dockerTools.buildLayeredImage {
               name = "raidee/${name}";
               tag = version;
               contents = [ pkgs.cacert ];
               config = {
-                Entrypoint = [ "${bin}/bin/${name}" ];
+                Entrypoint = [ "${bin}/bin/${exe}" ];
                 Cmd = cmd;
                 User = "65532:65532";
                 Labels = { "org.opencontainers.image.title" = name; "org.opencontainers.image.version" = version; };
@@ -117,10 +117,10 @@
             };
         in
         {
-          inherit raidlet raidee raidee-server raidee-native;
-          default = pkgs.symlinkJoin { name = "raidee-${version}"; paths = [ raidlet raidee raidee-server ]; };
+          inherit raidlet raidee raidee-executor;
+          default = pkgs.symlinkJoin { name = "raidee-${version}"; paths = [ raidee raidlet raidee-executor ]; };
           raidlet-image = image { name = "raidlet"; bin = raidlet; cmd = [ "serve" "--config" "/etc/raidlet/raidlet.toml" ]; };
-          raidee-server-image = image { name = "raidee-server"; bin = raidee-server; cmd = [ "serve" "--config" "/etc/raidee-server/server.toml" ]; };
+          raidee-server-image = image { name = "raidee-server"; bin = raidee; exe = "raidee"; cmd = [ "server" "serve" "--config" "/etc/raidee-server/server.toml" ]; };
         });
 
       devShells = forAllSystems (pkgs:

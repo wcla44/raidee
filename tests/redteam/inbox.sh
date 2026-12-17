@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Bout en bout de l'inbox (ADR 0015), sans Docker ni root : serveur, raidlets et raidee-native
+# Bout en bout de l'inbox (ADR 0015), sans Docker ni root : serveur, raidlets et raidee-executor
 # locaux, sous l'utilisateur courant, dans un dossier temporaire. Cas nominaux ET cas d'attaque
 # (ce qui doit être refusé ET rester sans effet).
 # Usage : cargo build --release && tests/redteam/inbox.sh
@@ -22,10 +22,10 @@ cleanup() { for p in "${pids[@]}"; do kill "$p" 2>/dev/null; done; }
 trap cleanup EXIT
 
 # ── banc : serveur, utilisateurs ────────────────────────────────────────────────────────────
-"$B/raidee-server" init --url "https://127.0.0.1:$PORT" --listen "127.0.0.1:$PORT" --data-dir "$E/srv" -c "$E/server.toml" >"$E/init.txt" 2>&1
+"$B/raidee" server init --url "https://127.0.0.1:$PORT" --listen "127.0.0.1:$PORT" --data-dir "$E/srv" -c "$E/server.toml" >"$E/init.txt" 2>&1
 grep -oE "raidee_[A-Za-z0-9_-]{20,}" "$E/init.txt" | head -1 >"$E/admin.token"
 FP=$(grep -o "sha256:[0-9a-f]*" "$E/init.txt" | head -1)
-"$B/raidee-server" serve -c "$E/server.toml" >"$E/server.log" 2>&1 &
+"$B/raidee" server serve -c "$E/server.toml" >"$E/server.log" 2>&1 &
 pids+=($!)
 sleep 1
 as admin login "https://127.0.0.1:$PORT" --fingerprint "$FP" --token-file "$E/admin.token" --name e2e >/dev/null
@@ -43,7 +43,7 @@ for r in r1 r2; do
   "$B/raidlet" join "$(as admin join-token create $r --auto-approve -q)" -c "$d/raidlet.toml" >/dev/null 2>&1
 done
 sed -i "s|^\[raidlet\]$|[raidlet]\nnative_socket = \"$E/native.sock\"|; 0,/^rings = \[\"sandbox\"\]$/s//rings = [\"sandbox\", \"native\"]/" "$E/r1/raidlet.toml"
-"$B/raidee-native" serve --config "$E/r1/raidlet.toml" --socket "$E/native.sock" --socket-group "$(id -gn)" --state-dir "$E/native" >"$E/native.log" 2>&1 &
+"$B/raidee-executor" serve --config "$E/r1/raidlet.toml" --socket "$E/native.sock" --socket-group "$(id -gn)" --state-dir "$E/native" >"$E/native.log" 2>&1 &
 pids+=($!)
 for r in r1 r2; do
   "$B/raidlet" serve -c "$E/$r/raidlet.toml" >"$E/$r.log" 2>&1 &
