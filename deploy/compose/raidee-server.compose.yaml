@@ -1,0 +1,17 @@
+# raidee-server en conteneur (généré par `raidee-server gen compose`).
+# docker compose -f raidee-server.compose.yaml up -d
+services:
+  raidee-server:
+    image: ghcr.io/wcla44/raidee-server:latest
+    command: ["serve", "--config", "/etc/raidee-server/server.toml"]
+    ports: ["8443:8443"]
+    volumes:
+      - ./server.toml:/etc/raidee-server/server.toml:ro
+      - raidee-data:/var/lib/raidee-server
+    read_only: true
+    user: "65532:65532"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+volumes:
+  raidee-data: {}

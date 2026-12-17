@@ -1,0 +1,3 @@
+# Lignes longues assumées : specs d'outils et tableaux de capacités se lisent mieux sur une ligne.
+max_width = 140
+use_small_heuristics = "Max"

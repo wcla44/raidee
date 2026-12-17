@@ -1,0 +1,51 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+  labels: {{- include "raidlet.labels" . | nindent 4 }}
+spec:
+  replicas: 1            # une identité = une instance (clé privée propre au raidlet)
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: {{- include "raidlet.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "raidlet.selector" . | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+    spec:
+      serviceAccountName: {{ .Release.Name }}
+      {{- with .Values.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: raidlet
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["serve", "--config", "/etc/raidlet/raidlet.toml"]
+          env:
+            - name: RAIDLET_JOIN
+              valueFrom: { secretKeyRef: { name: {{ include "raidlet.joinSecret" . }}, key: join } }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - { name: config, mountPath: /etc/raidlet, readOnly: true }
+            - { name: state, mountPath: /var/lib/raidlet }
+            - { name: identity, mountPath: /var/run/raidee/identity, readOnly: true }
+      volumes:
+        - name: config
+          configMap: { name: {{ .Release.Name }}-config }
+        # audit local (la clé privée, elle, vient du Secret d'identité) : PVC si l'audit doit survivre au pod
+        - name: state
+          emptyDir: {}
+        - name: identity
+          secret: { secretName: {{ include "raidlet.identitySecret" . }}, defaultMode: 0440 }

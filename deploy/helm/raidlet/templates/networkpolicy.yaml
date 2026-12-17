@@ -1,0 +1,48 @@
+{{- if .Values.networkPolicy.enabled }}
+# Seconde barrière, appliquée par le CNI : le raidlet ne peut sortir que vers ce qui est déclaré.
+# Aucune entrée : le raidlet n'écoute rien, il se connecte au serveur.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}
+  labels: {{- include "raidlet.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "raidlet.selector" . | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    # DNS du cluster
+    - to:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }
+      ports:
+        - { port: 53, protocol: UDP }
+        - { port: 53, protocol: TCP }
+    # raidee-server (connexion sortante)
+    - to:
+        {{- range .Values.server.cidrs }}
+        - ipBlock: { cidr: {{ . }} }
+        {{- end }}
+      ports:
+        - { port: 8443, protocol: TCP }
+        - { port: 443, protocol: TCP }
+    {{- if .Values.targets.k8s.enabled }}
+    # API Kubernetes
+    - to:
+        {{- range .Values.networkPolicy.apiServerCIDRs }}
+        - ipBlock: { cidr: {{ . }} }
+        {{- end }}
+      ports:
+        {{- range .Values.networkPolicy.apiServerPorts }}
+        - { port: {{ . }}, protocol: TCP }
+        {{- end }}
+    {{- end }}
+    # cibles déclarées
+    {{- with .Values.targets.prometheus.url }}{{ include "raidlet.egressTo" . | nindent 4 }}{{ end }}
+    {{- with .Values.targets.alertmanager.url }}{{ include "raidlet.egressTo" . | nindent 4 }}{{ end }}
+    {{- with .Values.targets.loki.url }}{{ include "raidlet.egressTo" . | nindent 4 }}{{ end }}
+    {{- range .Values.networkPolicy.probeNamespaces }}
+    - to:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ . }} } }
+    {{- end }}
+{{- end }}

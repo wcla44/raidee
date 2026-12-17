@@ -1,0 +1,7 @@
+[Unit]
+Description=Victimes du banc de test raidee
+[Service]
+ExecStart=/usr/bin/python3 /opt/victims/victims.py
+Restart=always
+[Install]
+WantedBy=multi-user.target

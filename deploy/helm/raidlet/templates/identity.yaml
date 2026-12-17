@@ -1,0 +1,19 @@
+{{- if not .Values.identity.existingSecret }}
+{{- $name := include "raidlet.identitySecret" . }}
+{{- $existing := lookup "v1" "Secret" .Release.Namespace $name }}
+# Clé privée du raidlet : générée une fois, puis réutilisée (lookup) à chaque mise à jour.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $name }}
+  labels: {{- include "raidlet.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+type: Opaque
+data:
+  {{- if and $existing $existing.data (index $existing.data "raidlet.key") }}
+  raidlet.key: {{ index $existing.data "raidlet.key" }}
+  {{- else }}
+  raidlet.key: {{ randBytes 32 | b64enc }}
+  {{- end }}
+{{- end }}

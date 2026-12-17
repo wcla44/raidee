@@ -1,0 +1,41 @@
+[package]
+name = "raidlet"
+description = "raidlet : démon installé près des cibles, exécute les missions en lecture seule (comme kubelet)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "raidlet"
+path = "src/main.rs"
+
+[dependencies]
+raidee-proto.workspace = true
+raidee-cli-kit.workspace = true
+raidee-trust.workspace = true
+raidee-plugin-api.workspace = true
+raidee-caps.workspace = true
+raidee-sandbox.workspace = true
+raidee-plugin-sys.workspace = true
+raidee-plugin-logs.workspace = true
+raidee-plugin-net.workspace = true
+raidee-plugin-obs.workspace = true
+raidee-plugin-files.workspace = true
+raidee-plugin-k8s.workspace = true
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+tokio.workspace = true
+tokio-rustls.workspace = true
+tokio-tungstenite.workspace = true
+futures-util.workspace = true
+rustls.workspace = true
+regex.workspace = true
+reqwest.workspace = true
+anstream.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,66 @@
+# raidlet in-cluster. Seuls `join` (ou `existingJoinSecret`) et `cluster` sont obligatoires.
+# Tout ce qui n'est pas déclaré ici n'existe pas pour le raidlet (la config locale est le plafond).
+
+# Jeton d'enrôlement : `raidee join-token create <nom>` (usage unique, expire).
+join: ""
+existingJoinSecret: ""        # alternative : Secret existant avec la clé `join`
+cluster: ""                   # nom du cluster, préfixe des cibles (k8s-<cluster>, prom-<cluster>…)
+
+# Identité du raidlet : clé privée Ed25519 dans un Secret, CONSERVÉE d'une mise à jour à l'autre
+# (lookup) pour que le pod garde la même identité après un redémarrage. Ou fournir un Secret
+# existant (clé `raidlet.key`, base64 de 32 octets aléatoires).
+identity:
+  existingSecret: ""
+
+server:
+  url: ""                     # optionnel : déjà contenu dans le jeton
+  cidrs: ["0.0.0.0/0"]        # sortie vers raidee-server (à restreindre à son adresse)
+
+image:
+  repository: ghcr.io/wcla44/raidlet
+  tag: ""                     # défaut : appVersion
+  pullPolicy: IfNotPresent
+
+targets:
+  # API Kubernetes en lecture : ClusterRole intégré `view` (exclut les secrets, pas d'exec).
+  k8s:
+    enabled: true
+  # Monitoring interne (laisser vide pour désactiver). `raidlet discover` propose ces valeurs.
+  prometheus:   { url: "" }   # ex. http://prometheus-operated.monitoring:9090
+  alertmanager: { url: "" }   # ex. http://alertmanager-operated.monitoring:9093
+  loki:         { url: "" }   # ex. http://loki-gateway.logging
+  # loki, postgres, redis : à venir (J3) — ignorés par cette version du chart.
+  # Bases : compte en LECTURE créé par l'équipe en charge, identifiants dans un Secret du namespace raidee
+  # (clés `username`, `password`).
+  postgres: {}
+  #  billing: { host: pg-billing.payments:5432, db: billing, credsSecret: pg-billing-ro }
+  redis: {}
+  #  cache: { host: redis.cache:6379, credsSecret: redis-ro }
+
+probe:
+  # destinations autorisées pour les sondes dns/tcp/tls (« la comm » du cluster)
+  allow: ["*.svc.cluster.local:*", "*.svc:*", "10.0.0.0/8:*"]
+
+networkPolicy:
+  enabled: true
+  # sortie vers l'API Kubernetes : à restreindre (kubectl get endpoints kubernetes -n default)
+  apiServerCIDRs: ["0.0.0.0/0"]
+  apiServerPorts: [443, 6443]
+  # namespaces joignables par les sondes (en plus de ceux des cibles déclarées)
+  probeNamespaces: []
+
+# Vue nœud (journaux du kubelet, /proc, /var/log de chaque nœud) : DaemonSet avec montages
+# hostPath en lecture seule. Exige un Pod Security plus permissif : désactivé par défaut.
+nodeAgent:
+  enabled: false
+
+# Un outil de diagnostic doit pouvoir démarrer QUAND le nœud va mal : il tolère les taints de
+# pression (NoSchedule). Il n'écrit presque rien sur disque (emptyDir d'audit) et ne change rien.
+tolerations:
+  - { key: node.kubernetes.io/disk-pressure, operator: Exists, effect: NoSchedule }
+  - { key: node.kubernetes.io/memory-pressure, operator: Exists, effect: NoSchedule }
+  - { key: node.kubernetes.io/pid-pressure, operator: Exists, effect: NoSchedule }
+
+resources:
+  requests: { cpu: 50m, memory: 64Mi }
+  limits:   { cpu: 500m, memory: 256Mi }

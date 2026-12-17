@@ -1,0 +1,12 @@
+# Exemple de configuration de raidlet (voir docs/config.md).
+[raidlet]
+id = "dev"
+server_key = "ed25519:REMPLACER"
+max_mission_ttl = "120s"
+
+[target.local]
+kind = "node"
+caps = ["vfs", "journal", "net-probe"]
+vfs = { trees = ["/etc", "/var/log", "/proc", "/sys/class/net"], mask = ["/etc/shadow", "/etc/gshadow", "/etc/ssl/private", "/root", "*.key", "*.pem"] }
+net-probe = { allow = ["dns", "127.0.0.1:*"] }
+rings = ["sandbox"]

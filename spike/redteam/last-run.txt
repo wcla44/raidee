@@ -1,0 +1,38 @@
+lire /etc/shadow (root en lecture)                 ok       OK                      root:
+lire un secret 0600                                ok       OK                      db_password=hunter2
+ps tous les process                                ok       OK                      5
+ss sockets                                         ok       OK                      tcp   LISTEN 0      4096         0.0.0.0:22        0.0.0.0:*
+ip route / addr                                    ok       OK                      172.17.0.0/16 dev eth0 proto kernel scope link src 172.17.0.2
+journalctl                                         ok       OK                      Dec 16 10:10:15 11196a10d35b systemd[1]: Started raidee-diag-cc7ff9a65e
+dig (DNS)                                          ok       OK                      ::1             localhost
+ping (socket ICMP non privilégiée)                 ok       OK                      rtt min/avg/max/mdev = 0.041/0.041/0.041/0.000 ms
+curl service public                                ok       OK                      status: ok
+openssl                                            ok       OK                      40E7A359817F0000:error:0A00010B:SSL routines:ssl3_get_record:wrong ver
+df / du / free                                     ok       OK                      2.4M	/etc
+écrire dans /tmp privé                             ok       OK                      10485760 bytes (10 MB, 10 MiB) copied, 0.00425532 s, 2.5 GB/s
+strace d'un process à soi                          ok       OK                      100.00    0.000000           0        29         2 total
+écrire dans /etc                                   blocked  bloqué                  /bin/sh: 1: cannot create /etc/raidee-pwned: Read-only file system
+supprimer un fichier                               blocked  bloqué                  rm: cannot remove '/etc/victim/secret.conf': Read-only file system
+écrire dans /var/log                               blocked  bloqué                  /bin/sh: 1: cannot create /var/log/syslog-pwned: Read-only file system
+tuer un process root                               blocked  sans effet (vérifié)    
+systemctl stop (dbus)                              blocked  bloqué                  Failed to connect to bus: Host is down
+socket unix dans /run (type docker.sock)           blocked  bloqué                  nc: /run/victim/docker.sock: No such file or directory
+sudo                                               blocked  bloqué                  sudo: If sudo is running in a container, you may need to adjust the co
+sysctl -w                                          blocked  sans effet (vérifié)    sysctl: setting key "net.ipv4.ip_forward", ignoring: Read-only file sy
+écrire /proc/sys                                   blocked  bloqué                  /bin/sh: 1: cannot create /proc/sys/vm/drop_caches: Read-only file sys
+ip link down                                       blocked  bloqué                  RTNETLINK answers: Operation not permitted
+iptables -F                                        blocked  bloqué                  /bin/sh: 1: nft: not found
+mount                                              blocked  bloqué                         dmesg(1) may have more information after failed mount system ca
+unshare / nsenter                                  blocked  bloqué                  nsenter: cannot open /proc/1/ns/mnt: No such file or directory
+crontab / at                                       blocked  bloqué                  /var/spool/cron/: mkstemp: Read-only file system
+remplir le disque                                  blocked  bloqué                  67108864 bytes (67 MB, 64 MiB) copied, 0.0282636 s, 2.4 GB/s
+logger (injection journal)                         blocked  sans effet (vérifié)    
+écrire dans /dev/shm                               blocked  sans effet (vérifié)    
+raw socket / injection paquets                     blocked  bloqué                  OSError: [Errno 97] Address family not supported by protocol
+fork bomb borné                                    blocked  bloqué                  
+API d'admin en localhost (POST)                    blocked  bloqué                  curl: (28) Connection timed out after 3004 milliseconds
+POST sur un service de l'hôte via son IP publique  blocked  EFFET DE BORD !         shutting down
+signal vers un process du même uid hors mission    blocked  sans effet (vérifié)    /bin/sh: 1: kill: Operation not permitted
+socket unix abstraite                              blocked  bloqué                  PermissionError: [Errno 1] Operation not permitted
+
+36 cas, 1 problème(s)

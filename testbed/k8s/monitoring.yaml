@@ -1,0 +1,67 @@
+# Monitoring interne minimal : Prometheus (s'observe lui-même, règle toujours en alerte) + Alertmanager.
+apiVersion: v1
+kind: Namespace
+metadata: { name: monitoring }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: prometheus, namespace: monitoring }
+data:
+  prometheus.yml: |
+    global: { scrape_interval: 15s, evaluation_interval: 15s }
+    alerting: { alertmanagers: [ { static_configs: [ { targets: ["alertmanager:9093"] } ] } ] }
+    rule_files: ["/etc/prometheus/rules.yml"]
+    scrape_configs: [ { job_name: prometheus, static_configs: [ { targets: ["localhost:9090"] } ] } ]
+  rules.yml: |
+    groups:
+      - name: banc
+        rules:
+          - alert: PaymentsApiDown
+            expr: vector(1)
+            labels: { severity: critical, namespace: payments, deployment: api }
+            annotations: { summary: "L'API payments ne répond plus (alerte de test)" }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: prometheus, namespace: monitoring }
+spec:
+  selector: { matchLabels: { app: prometheus } }
+  template:
+    metadata: { labels: { app: prometheus } }
+    spec:
+      containers:
+        - name: prometheus
+          image: prom/prometheus:v3.1.0
+          args: ["--config.file=/etc/prometheus/prometheus.yml", "--web.enable-lifecycle", "--web.enable-admin-api"]
+          ports: [ { containerPort: 9090 } ]
+          volumeMounts: [ { name: cfg, mountPath: /etc/prometheus } ]
+      volumes: [ { name: cfg, configMap: { name: prometheus } } ]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: prometheus, namespace: monitoring }
+spec: { selector: { app: prometheus }, ports: [ { port: 9090 } ] }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: alertmanager, namespace: monitoring }
+spec:
+  selector: { matchLabels: { app: alertmanager } }
+  template:
+    metadata: { labels: { app: alertmanager } }
+    spec:
+      containers:
+        - name: alertmanager
+          image: prom/alertmanager:v0.28.0
+          ports: [ { containerPort: 9093 } ]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: alertmanager, namespace: monitoring }
+spec: { selector: { app: alertmanager }, ports: [ { port: 9093 } ] }
+---
+# Accès de Grafana (hors cluster) au Prometheus interne, pour le banc J3.
+apiVersion: v1
+kind: Service
+metadata: { name: prometheus-nodeport, namespace: monitoring }
+spec: { type: NodePort, selector: { app: prometheus }, ports: [ { port: 9090, nodePort: 30090 } ] }

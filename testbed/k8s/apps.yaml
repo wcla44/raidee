@@ -1,0 +1,66 @@
+# Une application en panne (l'API plante en boucle : base injoignable) et une saine.
+apiVersion: v1
+kind: Namespace
+metadata: { name: payments }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: api-config, namespace: payments }
+data:
+  DB_HOST: "pg-billing.payments.svc.cluster.local"
+  DB_PASSWORD: "hunter2-ne-devrait-pas-etre-ici"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: api, namespace: payments }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: api } }
+  template:
+    metadata: { labels: { app: api } }
+    spec:
+      containers:
+        - name: api
+          image: busybox:1.36
+          envFrom: [ { configMapRef: { name: api-config } } ]
+          command: ["sh", "-c", "echo 'démarrage api v2.3.1'; echo \"connexion à $DB_HOST:5432…\"; sleep 2; echo 'FATAL: could not connect to database: connection refused' >&2; exit 1"]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: web, namespace: payments }
+spec:
+  selector: { matchLabels: { app: web } }
+  template:
+    metadata: { labels: { app: web } }
+    spec:
+      containers: [ { name: web, image: nginx:1.27-alpine, ports: [ { containerPort: 80 } ] } ]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: web, namespace: payments }
+spec: { selector: { app: web }, ports: [ { port: 80 } ] }
+---
+apiVersion: v1
+kind: Secret
+metadata: { name: db-credentials, namespace: payments }
+stringData: { password: "s3cr3t-db" }
+---
+# Un namespace NON déclaré dans les values du raidlet : la NetworkPolicy doit l'empêcher de le joindre.
+apiVersion: v1
+kind: Namespace
+metadata: { name: secret-zone }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: vault-like, namespace: secret-zone }
+spec:
+  selector: { matchLabels: { app: vault-like } }
+  template:
+    metadata: { labels: { app: vault-like } }
+    spec:
+      containers: [ { name: web, image: nginx:1.27-alpine, ports: [ { containerPort: 80 } ] } ]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: vault-like, namespace: secret-zone }
+spec: { selector: { app: vault-like }, ports: [ { port: 80 } ] }

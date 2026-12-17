@@ -1,0 +1,9 @@
+raidlet {{ .Chart.AppVersion }} installé dans {{ .Release.Namespace }} pour le cluster « {{ .Values.cluster }} ».
+
+Vérifier depuis votre poste :
+  raidee raidlet ls          # le raidlet doit apparaître (à approuver si le jeton ne l'auto-approuve pas)
+  raidee targets --raidlet {{ .Values.cluster }}
+
+Diagnostiquer le pod :
+  kubectl -n {{ .Release.Namespace }} logs deploy/{{ .Release.Name }}
+  kubectl -n {{ .Release.Namespace }} exec deploy/{{ .Release.Name }} -- raidlet doctor

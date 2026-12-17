@@ -1,0 +1,128 @@
+# raidee CI/CD
+#
+# - every push and pull request: `make ci` (rustfmt --check, clippy -D warnings, tests, layering
+#   rules, Helm chart lint), exactly what `nix develop -c make ci` runs locally;
+# - every push that passes: static musl binaries (workflow artifact) and `scratch` images
+#   pushed to GHCR as `:sha-<commit>` (branch `main` also moves `:edge`);
+# - tag `v*`: same images tagged `<version>` and `latest`, and a GitHub Release with the musl
+#   binaries and their SHA256SUMS.
+#
+# Binaries and images come from the same multi-stage Dockerfile (targets `binaries`, `raidlet`,
+# `raidee-server`).
+name: ci
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type == 'branch' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.16.3
+      - run: make ci
+
+  binaries:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build static musl binaries
+        run: |
+          docker buildx build --platform linux/amd64 --target binaries \
+            --cache-from type=gha,scope=build --cache-to type=gha,scope=build,mode=max \
+            --output type=local,dest=out .
+      - name: Name assets (<component>-x86_64-linux) and checksum them
+        run: |
+          set -eu
+          mkdir dist
+          for b in raidlet raidee raidee-server raidee-native; do
+            install -m 0755 "out/$b" "dist/$b-x86_64-linux"
+          done
+          file dist/*
+          if file dist/* | grep -q 'dynamically linked'; then
+            echo "a binary is dynamically linked: it would not start in a scratch image" >&2
+            exit 1
+          fi
+          (cd dist && sha256sum * > SHA256SUMS)
+          cat dist/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: raidee-x86_64-linux
+          path: dist/
+          if-no-files-found: error
+
+  images:
+    needs: test
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        image: [raidlet, raidee-server]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/${{ matrix.image }}
+          tags: |
+            type=sha,format=long
+            type=raw,value=edge,enable=${{ github.ref == 'refs/heads/main' }}
+            type=semver,pattern={{version}}
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: ${{ matrix.image }}
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=build
+          cache-to: type=gha,scope=build,mode=max
+
+  release:
+    needs: [binaries, images]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: raidee-x86_64-linux
+          path: dist
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, '-') }}

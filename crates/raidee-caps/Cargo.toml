@@ -1,0 +1,21 @@
+[package]
+name = "raidee-caps"
+description = "Capacités : la frontière de sécurité (vfs, journal, net-probe, http…)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+raidee-plugin-api.workspace = true
+libc.workspace = true
+nix.workspace = true
+reqwest.workspace = true
+rustls.workspace = true
+raidee-trust.workspace = true
+serde_json.workspace = true
+x509-parser.workspace = true
+
+[lints]
+workspace = true

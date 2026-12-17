@@ -1,0 +1,4 @@
+# Mode bastion (rupture de flux) : sur la cible ou le raidlet de zone, compte dédié `raidlet`.
+# Le bastion ouvre une session ; tout ce qui arrive est forcé vers `raidlet stdio` (protocole JSON Lines).
+# Généré par : raidlet gen authorized-keys <clé publique>
+command="/usr/local/bin/raidlet stdio --config /etc/raidlet/raidlet.toml",restrict ssh-ed25519 AAAA…REMPLACER raidee-server@bastion

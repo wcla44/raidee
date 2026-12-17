@@ -1,0 +1,50 @@
+# raidlet : démon de diagnostic en lecture seule (généré par `raidlet gen systemd` / `raidlet install`).
+# Profil issu du spike (spike/README.md) : l'agent IA ne peut rien modifier, même si un outil a un bug.
+[Unit]
+Description=raidlet (raidee) — diagnostic en lecture seule
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/raidlet serve --config /etc/raidlet/raidlet.toml
+Restart=always
+RestartSec=5s
+User=raidlet
+Group=raidlet
+# lire tout le système de fichiers (masques appliqués par la capacité vfs), rien d'autre
+AmbientCapabilities=CAP_DAC_READ_SEARCH
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+NoNewPrivileges=yes
+RestrictSUIDSGID=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/lib/raidlet
+StateDirectory=raidlet
+StateDirectoryMode=0700
+ConfigurationDirectory=raidlet
+RuntimeDirectory=raidlet
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateIPC=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@mount @reboot @swap @module @raw-io @clock @cpu-emulation @obsolete
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+# ressources : le diagnostic ne doit jamais dégrader la prod
+MemoryMax=512M
+CPUQuota=50%
+TasksMax=128
+IOWeight=10
+Nice=10
+OOMScoreAdjust=1000
+
+[Install]
+WantedBy=multi-user.target

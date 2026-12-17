@@ -1,0 +1,28 @@
+[package]
+name = "raidee-cli"
+description = "CLI `raidee` : piloter raidee-server (cibles, missions, audit, enrôlement, utilisateurs, MCP)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "raidee"
+path = "src/main.rs"
+
+[dependencies]
+raidee-proto.workspace = true
+raidee-cli-kit.workspace = true
+clap.workspace = true
+raidee-trust.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+reqwest.workspace = true
+rustls.workspace = true
+anstream.workspace = true
+anstyle.workspace = true
+
+[lints]
+workspace = true

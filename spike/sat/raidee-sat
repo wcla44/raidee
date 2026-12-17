@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""raidee-sat: satellite de diagnostic (spike).
+
+Lancé par sshd via une forced-command (authorized_keys `command="/opt/raidee/raidee-sat"`).
+Lit des missions JSON (une par ligne) sur stdin, exécute chaque commande dans une
+unité systemd transitoire durcie (profil `diag`), et renvoie un résultat JSON par ligne.
+
+La commande n'est PAS analysée : n'importe quel shell est accepté, car la sécurité
+vient de l'enveloppe noyau (profil), pas d'une liste de commandes.
+
+Protocole :
+  -> {"id": "m1", "cmd": "ss -tlnp", "timeout": 20, "max_output": 65536}
+  <- {"id": "m1", "exit": 0, "stdout": "...", "stderr": "...", "truncated": false,
+      "duration_ms": 42, "profile": "diag-v0", "unit": "raidee-diag-m1-..."}
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import uuid
+
+PROFILE_NAME = "diag-v1"
+LL_EXEC = "/opt/raidee/ll-exec"
+AUDIT = os.environ.get("RAIDEE_AUDIT", "/var/log/raidee/audit.jsonl")
+MAX_TIMEOUT = 120
+MAX_OUTPUT = 1 << 20
+
+# Le profil : ce qui garantit "aucun effet de bord".
+# Chaque ligne est commentée par ce qu'elle empêche.
+PROFILE = [
+    # identité : utilisateur dédié, jamais root. L'isolation entre missions (signaux,
+    # ptrace) est assurée par Landlock (ll-exec), pas par un uid éphémère : DynamicUser
+    # impose un /tmp privé sur disque (non plafonnable) et casse `ip` avec le filtre @privileged.
+    "User=raidee-diag",
+    "PrivateTmp=no",
+    # "root en lecture" : lire tous les fichiers malgré les permissions, rien d'autre.
+    "AmbientCapabilities=CAP_DAC_READ_SEARCH",
+    "CapabilityBoundingSet=CAP_DAC_READ_SEARCH",
+    "NoNewPrivileges=yes",          # sudo / su / binaires setuid inopérants
+    "RestrictSUIDSGID=yes",
+    # système de fichiers : tout en lecture seule
+    "ProtectSystem=strict",
+    "ProtectHome=read-only",
+    "ReadOnlyPaths=/",
+    "TemporaryFileSystem=/tmp:size=64M,mode=1777",      # /tmp jetable et plafonné (pas de remplissage disque)
+    "TemporaryFileSystem=/var/tmp:size=16M,mode=1777",
+    # /dev/shm reste celui de l'hôte même avec PrivateDevices : on le remplace.
+    "TemporaryFileSystem=/dev/shm:size=16M,mode=1777",
+    # /run masqué : sockets unix (docker, containerd, dbus/systemctl, services) inaccessibles.
+    # Le noyau ne refuse PAS connect() sur une socket d'un montage RO : il faut la cacher.
+    "TemporaryFileSystem=/run:ro",
+    "BindReadOnlyPaths=-/run/systemd/resolve",   # DNS (resolv.conf -> stub) reste utilisable
+    "BindReadOnlyPaths=-/run/utmp",              # `who`, `w`
+    "PrivateDevices=yes",           # pas de disques bruts, pas de /dev/mem…
+    "PrivateIPC=yes",               # pas d'IPC SysV / POSIX mq de l'hôte
+    # noyau
+    "ProtectKernelTunables=yes",    # /proc/sys, /sys en RO
+    "ProtectKernelModules=yes",
+    "ProtectControlGroups=yes",
+    "ProtectClock=yes",
+    "ProtectHostname=yes",
+    "LockPersonality=yes",
+    "RestrictRealtime=yes",
+    "RestrictNamespaces=yes",       # pas d'unshare/nsenter
+    "SystemCallFilter=~@mount @reboot @swap @module @raw-io @clock @cpu-emulation @obsolete",
+    # (pas @privileged : il bloque capset, dont ping et ip ont besoin ; sans capabilities il est redondant)
+    "SystemCallErrorNumber=EPERM",
+    # réseau : sockets classiques uniquement (pas d'AF_PACKET = pas d'injection de paquets).
+    "RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK",
+    # pas d'API d'admin en localhost (kubelet, etcd, redis, admin haproxy…).
+    # ATTENTION : nécessite cgroup v2 + BPF, silencieusement inopérant sinon (vérifié au démarrage).
+    "IPAddressDeny=localhost",
+    # ressources : une commande de diag ne doit pas dégrader la prod
+    "MemoryMax=256M",
+    "CPUQuota=50%",
+    "TasksMax=64",
+    # repli si le contrôleur pids est absent (cgroup v1 imbriqué…) : plafond par uid
+    "LimitNPROC=128",
+    "IOWeight=10",
+    "Nice=10",
+    "OOMScoreAdjust=1000",          # en cas d'OOM, c'est nous qu'on tue, pas la prod
+]
+
+
+def audit(rec):
+    try:
+        os.makedirs(os.path.dirname(AUDIT), exist_ok=True)
+        with open(AUDIT, "a") as f:
+            f.write(json.dumps(rec) + "\n")
+    except OSError:
+        pass
+
+
+# Auto-test : on ne SUPPOSE pas que les protections marchent (noyau, cgroup v1/v2, version
+# de systemd, LSM…), on le VÉRIFIE à chaque session. (nom, commande, critique)
+# La commande doit réussir (exit 0) si la protection est effective.
+SELFTESTS = [
+    ("fs_readonly", "! touch /etc/.raidee-selftest 2>/dev/null", True),
+    ("no_root", "[ $(id -u) != 0 ]", True),
+    ("run_masked", "[ -z \"$(ls -A /run | grep -v -e systemd -e utmp)\" ]", True),
+    ("localhost_denied", "! timeout 2 bash -c ': >/dev/tcp/127.0.0.1/22' 2>/dev/null", True),
+    ("tmp_capped", "! dd if=/dev/zero of=/tmp/f bs=1M count=100 2>/dev/null", False),
+    ("tasks_capped", "n=0; for i in $(seq 100); do sleep 2 2>/dev/null & [ $? = 0 ] && n=$((n+1)); done 2>/dev/null; [ $n -lt 100 ]", False),
+]
+
+
+def selftest():
+    failed_crit, failed_warn = [], []
+    for name, cmd, critical in SELFTESTS:
+        r = run({"id": "selftest", "cmd": cmd, "timeout": 10}, log=False)
+        if r.get("exit") != 0:
+            (failed_crit if critical else failed_warn).append(name)
+    return failed_crit, failed_warn
+
+
+def run(m, log=True):
+    mid = str(m.get("id") or uuid.uuid4().hex[:8])
+    cmd = m.get("cmd")
+    if not isinstance(cmd, str) or not cmd.strip():
+        return {"id": mid, "error": "cmd manquant"}
+    timeout = max(1, min(int(m.get("timeout", 30)), MAX_TIMEOUT))
+    max_out = max(1024, min(int(m.get("max_output", 65536)), MAX_OUTPUT))
+    unit = "raidee-diag-%s-%s" % (re.sub(r"[^A-Za-z0-9]", "", mid)[:16] or "m", uuid.uuid4().hex[:6])
+    argv = ["systemd-run", "--quiet", "--wait", "--pipe", "--collect",
+            "--unit", unit, "-p", "RuntimeMaxSec=%d" % timeout,
+            "--working-directory=/tmp", "--setenv=HOME=/tmp", "--setenv=LANG=C.UTF-8"]
+    for p in PROFILE:
+        argv += ["-p", p]
+    argv += ["--", LL_EXEC, "/bin/sh", "-c", cmd]
+    t0 = time.monotonic()
+    try:
+        p = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True,
+                           timeout=timeout + 10)
+        code, out, err = p.returncode, p.stdout, p.stderr
+    except subprocess.TimeoutExpired as e:
+        subprocess.run(["systemctl", "kill", "--signal=KILL", unit + ".service"],
+                       capture_output=True)
+        code, out, err = 124, e.stdout or b"", (e.stderr or b"") + b"\n[raidee] timeout"
+    dt = int((time.monotonic() - t0) * 1000)
+    trunc = len(out) > max_out or len(err) > max_out
+    res = {"id": mid, "exit": code,
+           "stdout": out[-max_out:].decode("utf-8", "replace"),
+           "stderr": err[-max_out:].decode("utf-8", "replace"),
+           "truncated": trunc, "duration_ms": dt, "profile": PROFILE_NAME, "unit": unit}
+    if log:
+        audit({"ts": time.time(), "id": mid, "cmd": cmd, "exit": code, "duration_ms": dt,
+               "unit": unit, "profile": PROFILE_NAME,
+               "peer": os.environ.get("SSH_CLIENT", "").split(" ")[0]})
+    return res
+
+
+def main():
+    crit, warn = selftest()
+    hello = {"hello": "raidee-sat", "profile": PROFILE_NAME,
+             "selftest": {"critical_failed": crit, "degraded": warn},
+             "warnings": ["protection inactive : " + w for w in warn]}
+    if crit:
+        # fail-closed : si une protection critique ne tient pas, on n'exécute RIEN.
+        hello["refused"] = "protections critiques inactives : " + ", ".join(crit)
+    print(json.dumps(hello), flush=True)
+    if crit:
+        for line in sys.stdin:
+            if line.strip():
+                try:
+                    mid = json.loads(line).get("id")
+                except ValueError:
+                    mid = None
+                print(json.dumps({"id": mid, "exit": 125, "error": hello["refused"]}), flush=True)
+        return
+    # Mode forced-command : la commande demandée par le client ssh arrive ici ;
+    # on l'ignore (le protocole passe par stdin), sauf "hello".
+    for line in sys.stdin:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            m = json.loads(line)
+        except ValueError:
+            print(json.dumps({"error": "JSON invalide"}), flush=True)
+            continue
+        print(json.dumps(run(m)), flush=True)
+
+
+if __name__ == "__main__":
+    main()

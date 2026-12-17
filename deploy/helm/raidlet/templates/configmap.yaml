@@ -1,0 +1,38 @@
+{{- $c := required "values.cluster est obligatoire" .Values.cluster -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-config
+  labels: {{- include "raidlet.labels" . | nindent 4 }}
+data:
+  raidlet.toml: |
+    # généré par le chart raidlet — la configuration locale est le plafond de sécurité
+    [raidlet]
+    name = "{{ $c }}"
+    state_dir = "/var/lib/raidlet"
+    key_file = "/var/run/raidee/identity/raidlet.key"
+    {{- with .Values.server.url }}
+    server_url = "{{ . }}"
+    {{- end }}
+    {{- if .Values.targets.k8s.enabled }}
+
+    [target.k8s-{{ $c }}]
+    kind = "k8s"
+    caps = ["k8s-ro", "net-probe"]
+    k8s-ro = { in_cluster = true }
+    net-probe = { allow = {{ prepend .Values.probe.allow "dns" | toJson }} }
+    {{- end }}
+    {{- with .Values.targets.prometheus.url }}
+
+    [target.prom-{{ $c }}]
+    kind = "prometheus"
+    caps = ["metrics-ro"]
+    metrics-ro = { url = "{{ . }}" }
+    {{- end }}
+    {{- with .Values.targets.alertmanager.url }}
+
+    [target.am-{{ $c }}]
+    kind = "alertmanager"
+    caps = ["alerts-ro"]
+    alerts-ro = { backend = "alertmanager", url = "{{ . }}" }
+    {{- end }}

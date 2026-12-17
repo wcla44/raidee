@@ -1,0 +1,17 @@
+[package]
+name = "raidee-cli-kit"
+description = "Socle commun des CLI raidee : options globales, couleurs, formats de sortie, codes de sortie, complétion"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+clap.workspace = true
+clap_complete.workspace = true
+anstyle.workspace = true
+anstream.workspace = true
+
+[lints]
+workspace = true

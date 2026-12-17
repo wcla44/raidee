@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""raidee : client côté agent (Claude Code, Codex…) pour le satellite de diagnostic.
+
+  raidee diag <hôte> '<commande shell>' [--timeout N] [--json]
+
+La commande part en mission vers le satellite de <hôte> (ssh, clé restreinte à
+une forced-command), qui l'exécute dans le profil `diag` : lecture seule, sans
+effet de bord. La sortie est imprimée telle quelle, suivie d'une ligne de statut.
+
+Hôtes : fichier ~/.config/raidee/hosts (ou $RAIDEE_HOSTS), une ligne par hôte :
+  <nom> <user@adresse> [options ssh…]
+"""
+import argparse
+import json
+import os
+import shlex
+import subprocess
+import sys
+import uuid
+
+HOSTS = os.environ.get("RAIDEE_HOSTS", os.path.expanduser("~/.config/raidee/hosts"))
+KEY = os.environ.get("RAIDEE_KEY", os.path.expanduser("~/.config/raidee/id_raidee"))
+
+
+def resolve(name):
+    try:
+        for line in open(HOSTS):
+            parts = shlex.split(line, comments=True)
+            if parts and parts[0] == name:
+                return parts[1], parts[2:]
+    except FileNotFoundError:
+        pass
+    sys.exit("raidee: hôte inconnu %r (voir %s)" % (name, HOSTS))
+
+
+def mission(host, cmd, timeout):
+    dest, extra = resolve(host)
+    m = {"id": uuid.uuid4().hex[:10], "cmd": cmd, "timeout": timeout}
+    ssh = ["ssh", "-T", "-i", KEY, "-o", "BatchMode=yes", "-o", "LogLevel=ERROR", *extra, dest]
+    p = subprocess.run(ssh, input=json.dumps(m) + "\n", capture_output=True, text=True,
+                       timeout=timeout + 30)
+    hello, res = None, None
+    for line in p.stdout.splitlines():
+        try:
+            o = json.loads(line)
+        except ValueError:
+            continue
+        if "hello" in o:
+            hello = o
+        elif o.get("id") == m["id"]:
+            res = o
+    if res is None:
+        sys.exit("raidee: pas de réponse du satellite (ssh rc=%d) %s" % (p.returncode, p.stderr.strip()))
+    return hello, res
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="raidee")
+    sub = ap.add_subparsers(dest="op", required=True)
+    d = sub.add_parser("diag", help="exécuter une commande de diagnostic sans effet de bord")
+    d.add_argument("host")
+    d.add_argument("cmd")
+    d.add_argument("--timeout", type=int, default=30)
+    d.add_argument("--json", action="store_true")
+    a = ap.parse_args()
+    hello, r = mission(a.host, a.cmd, a.timeout)
+    if a.json:
+        print(json.dumps({"hello": hello, "result": r}, indent=1))
+        return
+    sys.stdout.write(r.get("stdout", ""))
+    if r.get("stderr"):
+        sys.stdout.write(r["stderr"])
+    warn = "; ".join((hello or {}).get("warnings", []))
+    print("\n[raidee %s exit=%s %dms%s%s]" % (
+        r.get("profile"), r.get("exit"), r.get("duration_ms", 0),
+        " TRONQUÉ" if r.get("truncated") else "", (" ⚠ " + warn) if warn else ""))
+    sys.exit(0 if r.get("exit") == 0 else 1)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,23 @@
+[package]
+name = "raidee-trust"
+description = "Confiance : clés Ed25519, signatures des missions et résultats, jetons d'enrôlement, TLS épinglé, chaînage d'audit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+raidee-proto.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+ed25519-dalek.workspace = true
+rand.workspace = true
+sha2.workspace = true
+base64.workspace = true
+hex.workspace = true
+rustls.workspace = true
+
+[lints]
+workspace = true

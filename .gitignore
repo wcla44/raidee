@@ -1,0 +1,13 @@
+/target
+# clés et hôtes du banc de test : jamais commités
+spike/.keys/
+# copies générées pour le build du banc
+spike/testbed/raidee-sat
+spike/testbed/ll-exec
+testbed/.init.txt
+testbed/.raidee/
+testbed/.k3s/
+testbed/.obs/
+result*
+local/
+__pycache__/

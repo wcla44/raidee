@@ -1,0 +1,15 @@
+# Les plugins n'ont pas le droit de faire d'I/O directe : tout passe par les poignées de
+# capacités de raidee-plugin-api. (Invariant I6, docs/security/invariants.md)
+disallowed-methods = [
+  { path = "std::fs::read", reason = "I/O directe interdite dans un plugin : utiliser CapSet::vfs()" },
+  { path = "std::fs::read_to_string", reason = "utiliser CapSet::vfs()" },
+  { path = "std::fs::write", reason = "aucune écriture dans un raidlet" },
+  { path = "std::fs::File::open", reason = "utiliser CapSet::vfs()" },
+  { path = "std::fs::File::create", reason = "aucune écriture dans un raidlet" },
+  { path = "std::fs::OpenOptions::open", reason = "utiliser CapSet::vfs()" },
+  { path = "std::fs::remove_file", reason = "aucune écriture dans un raidlet" },
+  { path = "std::net::TcpStream::connect", reason = "utiliser CapSet::net()" },
+  { path = "std::net::UdpSocket::bind", reason = "utiliser CapSet::net()" },
+  { path = "std::process::Command::new", reason = "pas d'exécution native dans un plugin" },
+  { path = "std::env::var", reason = "la configuration passe par la cible, pas par l'environnement" },
+]

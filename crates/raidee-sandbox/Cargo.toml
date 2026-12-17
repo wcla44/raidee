@@ -1,0 +1,19 @@
+[package]
+name = "raidee-sandbox"
+description = "Sandbox WASM (wasmux) : colle shell + outils exposés comme commandes"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+raidee-plugin-api.workspace = true
+wasmux.workspace = true
+
+[dev-dependencies]
+raidee-caps.workspace = true
+raidee-plugin-sys.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,15 @@
+[package]
+name = "raidee-plugin-logs"
+description = "Plugin logs : journal systemd et fichiers de logs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+raidee-plugin-api.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

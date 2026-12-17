@@ -1,0 +1,12 @@
+# Contexte minimal : le workspace Rust et les unités systemd embarquées.
+target
+.git
+spike
+testbed
+tests
+docs
+brand
+examples
+result*
+*.md
+!README.md

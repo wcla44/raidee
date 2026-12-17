@@ -1,0 +1,10 @@
+cluster: k1
+image: { repository: raidee/raidlet, tag: dev, pullPolicy: Never }
+server: { cidrs: ["172.17.0.3/32"] }
+targets:
+  k8s: { enabled: true }
+  prometheus:   { url: http://prometheus.monitoring.svc.cluster.local:9090 }
+  alertmanager: { url: http://alertmanager.monitoring.svc.cluster.local:9093 }
+networkPolicy:
+  apiServerCIDRs: ["172.17.0.2/32"]
+  apiServerPorts: [6443, 443]

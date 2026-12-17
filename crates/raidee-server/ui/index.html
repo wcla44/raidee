@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>raidee — voir la prod sans y toucher</title>
+<link rel="icon" href="/ui/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/ui/app.css">
+<script type="module" src="/ui/app.js"></script>
+</head>
+<body>
+
+<div id="login" class="login" hidden>
+  <form id="login-form" class="login-card glass" autocomplete="off">
+    <img src="/ui/logo.svg" alt="" class="login-logo" width="64" height="64">
+    <h1>raidee</h1>
+    <p class="muted">voir la prod sans y toucher</p>
+    <label for="token">Jeton d'accès</label>
+    <input id="token" name="token" type="password" placeholder="raidee_…" spellcheck="false" required>
+    <p class="hint">Le jeton reste dans cet onglet (sessionStorage). Chaque action est faite en votre nom et auditée, comme avec la CLI.</p>
+    <p id="login-error" class="error" hidden></p>
+    <button type="submit" class="btn primary">Entrer</button>
+  </form>
+</div>
+
+<header class="top">
+  <div class="brand">
+    <img src="/ui/logo.svg" alt="" width="30" height="30">
+    <span class="wordmark">raidee</span>
+    <span class="tagline">voir la prod sans y toucher</span>
+  </div>
+  <div class="stats">
+    <div class="stat"><span class="stat-k">raidlets</span><span class="stat-v" id="st-raidlets">–</span></div>
+    <div class="stat"><span class="stat-k">cibles</span><span class="stat-v" id="st-targets">–</span></div>
+    <div class="stat"><span class="stat-k">missions / min</span><span class="stat-v" id="st-rate">0</span><svg id="st-spark" class="spark" viewBox="0 0 60 18" aria-hidden="true"><polyline points=""></polyline></svg></div>
+    <div class="stat"><span class="stat-k">dégradés</span><span class="stat-v" id="st-degraded">–</span></div>
+  </div>
+  <div class="who">
+    <span id="live" class="live off" title="flux d'événements"><i></i><b>hors ligne</b></span>
+    <span id="upd" class="upd" hidden></span>
+    <button id="inbox-btn" class="btn ghost inbox-btn" type="button" title="Inbox : actions en écriture proposées">⟁ Inbox <b id="inbox-n" class="inbox-n" hidden>0</b></button>
+    <span id="me" class="me"></span>
+    <button id="logout" class="btn ghost" type="button">Quitter</button>
+  </div>
+</header>
+
+<main class="layout">
+  <section class="stage" id="stage">
+    <svg id="sky" class="sky" role="img" aria-label="Constellation des raidlets et de leurs cibles">
+      <defs>
+        <radialGradient id="g-core" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stop-color="#7DD3FC" stop-opacity="0.55"></stop>
+          <stop offset="55%" stop-color="#4C6FFF" stop-opacity="0.18"></stop>
+          <stop offset="100%" stop-color="#4C6FFF" stop-opacity="0"></stop>
+        </radialGradient>
+        <linearGradient id="g-edge" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stop-color="#7B93FF" stop-opacity="0.65"></stop>
+          <stop offset="100%" stop-color="#7DD3FC" stop-opacity="0.15"></stop>
+        </linearGradient>
+        <filter id="f-glow" x="-80%" y="-80%" width="260%" height="260%">
+          <feGaussianBlur stdDeviation="4" result="b"></feGaussianBlur>
+          <feMerge><feMergeNode in="b"></feMergeNode><feMergeNode in="SourceGraphic"></feMergeNode></feMerge>
+        </filter>
+      </defs>
+      <g id="world"></g>
+    </svg>
+
+    <div class="legend glass" id="legend"></div>
+
+    <div class="zoom glass">
+      <button type="button" id="z-in" title="Zoom avant">+</button>
+      <button type="button" id="z-out" title="Zoom arrière">−</button>
+      <button type="button" id="z-fit" title="Recentrer">◎</button>
+    </div>
+
+    <div class="feed glass">
+      <div class="panel-h" title="replier / déplier"><span>Activité</span><span class="muted small">en direct · cliquer pour replier</span></div>
+      <ol id="feed"></ol>
+    </div>
+
+    <div id="tooltip" class="tooltip" hidden></div>
+  </section>
+
+  <section id="inbox" class="inbox glass" hidden aria-label="Inbox des propositions">
+    <div class="inbox-h">
+      <h2>Inbox</h2>
+      <span class="muted small">actions en écriture proposées · exécutées en root après validation</span>
+      <button type="button" id="inbox-close" class="btn ghost small">Fermer</button>
+    </div>
+    <div class="tabs" id="inbox-tabs">
+      <button type="button" class="tab on" data-f="pending">En attente</button>
+      <button type="button" class="tab" data-f="all">Historique</button>
+    </div>
+    <div class="inbox-body">
+      <ol id="inbox-list" class="inbox-list"></ol>
+      <div id="inbox-detail" class="inbox-detail"></div>
+    </div>
+  </section>
+
+  <aside class="side">
+    <section id="inspector" class="inspector glass">
+      <div class="empty">
+        <div class="empty-orbit"><i></i><i></i><i></i></div>
+        <p>Choisissez un raidlet ou une cible dans la constellation.</p>
+        <p class="muted small">Chaque raidlet annonce ses capacités ; raidee en déduit ce que vous pouvez explorer.</p>
+      </div>
+    </section>
+
+    <section id="console" class="console glass" hidden>
+      <div class="console-h">
+        <span class="jack">⌁ jack-in</span>
+        <span id="c-target" class="c-target"></span>
+        <span id="c-meta" class="muted small"></span>
+        <button type="button" id="c-close" class="btn ghost small">Fermer</button>
+      </div>
+      <div id="c-caps" class="chips"></div>
+      <div id="c-quick" class="quick"></div>
+      <div id="c-out" class="c-out" aria-live="polite"></div>
+      <form id="c-form" class="c-form" autocomplete="off">
+        <span id="c-prompt" class="c-prompt"></span>
+        <input id="c-input" type="text" spellcheck="false" placeholder="commande (Tab : compléter · ↑↓ : historique)" aria-label="commande">
+        <button type="submit" class="btn primary small">Lancer</button>
+      </form>
+      <p class="c-foot muted small">Lecture seule : la cible ne peut pas être modifiée. Chaque mission est signée, exécutée en sandbox, caviardée et auditée.</p>
+    </section>
+  </aside>
+</main>
+
+</body>
+</html>

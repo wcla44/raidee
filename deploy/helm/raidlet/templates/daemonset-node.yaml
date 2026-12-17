@@ -1,0 +1,32 @@
+{{- if .Values.nodeAgent.enabled }}
+# Vue nœud : journaux du kubelet, /proc et /var/log de chaque nœud, en LECTURE SEULE.
+# hostPath exige un Pod Security « baseline » au moins sur le namespace : à activer en connaissance de cause.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: {{ .Release.Name }}-node
+  labels: {{- include "raidlet.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels: { app.kubernetes.io/name: raidlet-node, app.kubernetes.io/instance: {{ .Release.Name }} }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: raidlet-node, app.kubernetes.io/instance: {{ .Release.Name }} }
+    spec:
+      automountServiceAccountToken: false
+      securityContext: { runAsNonRoot: true, runAsUser: 65532, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: raidlet
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          args: ["serve", "--preset", "node", "--host-root", "/host"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL], add: [DAC_READ_SEARCH] }
+          volumeMounts:
+            - { name: host-log, mountPath: /host/var/log, readOnly: true }
+            - { name: host-proc, mountPath: /host/proc, readOnly: true }
+      volumes:
+        - { name: host-log, hostPath: { path: /var/log, type: Directory } }
+        - { name: host-proc, hostPath: { path: /proc, type: Directory } }
+{{- end }}
