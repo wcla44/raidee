@@ -58,3 +58,38 @@ buttons, and nobody can approve their own proposal. The "Historique" tab keeps a
 
 The inspector shows, for each raidlet and each target, its **group** (environment) and its
 **writes** policy: human approval, `danger` in red, or none. See ADR 0015.
+
+## Groups: environments and their write policy
+
+The **▦ Groups** button (top right, next to the inbox) opens a drawer listing every group
+(environment). `default` always exists: a raidlet that names no group when it enrolls lands there.
+For each group the drawer shows its description, its **effective write policy** (`off`, `human`,
+`danger`; marked "inherited" when the group has no explicit policy and takes the default,
+`human`) and its members. Members placed in advance (by the inventory or by an admin) that have
+not enrolled yet are shown dimmed and dashed, marked "declared": they will land in that group when
+they enroll. Clicking an enrolled member selects it in the constellation. The drawer reloads when
+it opens and on every group, placement, enrollment, inventory or policy event from the live feed.
+
+Admins also get the controls (other roles see the same data read-only; the server checks the role
+anyway):
+
+- **create** a group: name (1-64 characters `[A-Za-z0-9._-]`), optional description, initial
+  policy (or inherit the default);
+- **edit the description** (a draft being typed is kept when the feed refreshes the drawer);
+- **change the group policy** (inherit / off / human / danger);
+- **delete** a group, in two clicks; the button is disabled for `default` and for a group that
+  still has members (move them first).
+
+In the **inspector**, a raidlet shows where its effective policy comes from (its own override, its
+group, or the default). Admins can **move it to another group** and set or clear its **per-raidlet
+override** (inherit the group / off / human / danger).
+
+Any change that would make writes apply **without human approval** (`danger`) takes **two clicks**:
+picking `danger` (or moving a raidlet without an override into a `danger` group, or clearing an
+override under a `danger` group) arms a red "confirm" button for 6 s; letting it expire or
+pressing "Cancel" changes nothing. API errors (unknown group, group not empty, invalid name…) are
+shown in the drawer or in the inspector, as sent by the server.
+
+The declarative inventory (`raidee inventory export`, `diff -f`, `apply -f`; ADR 0021) is the "as code" way to
+describe the same groups and placements; the UI does not edit it. Its application shows up in
+the activity feed ("inventory applied: N change(s)").

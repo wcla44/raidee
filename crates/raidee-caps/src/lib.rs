@@ -13,6 +13,8 @@ pub mod journal;
 pub mod k8s;
 pub mod net;
 pub mod obs;
+pub mod secret;
+pub mod sql;
 pub mod systemd;
 mod tlsprobe;
 pub mod vfs;

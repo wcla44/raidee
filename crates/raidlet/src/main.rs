@@ -147,11 +147,24 @@ fn fail(msg: impl std::fmt::Display) -> ExitCode {
 fn load(path: &std::path::Path) -> Result<(Config, raidee_trust::Keypair), String> {
     let cfg = Config::load(path)?;
     let key = match &cfg.raidlet.key_file {
-        Some(f) => raidee_trust::Keypair::from_b64(&std::fs::read_to_string(f).map_err(|e| format!("{} : {e}", f.display()))?)
-            .map_err(|e| format!("{} : {e}", f.display()))?,
+        Some(f) => install::upgrade_key(
+            raidee_trust::Keypair::from_b64(&std::fs::read_to_string(f).map_err(|e| format!("{} : {e}", f.display()))?)
+                .map_err(|e| format!("{} : {e}", f.display()))?,
+            f,
+        ),
         None => install::load_or_create_key(&cfg.raidlet.state_dir)?,
     };
     Ok((cfg, key))
+}
+
+/// Charge les plugins hors arbre (fail-closed : une erreur empêche de servir) et les annonce.
+fn plugins(cfg: &Config) -> Result<config::Plugins, String> {
+    let p = config::load_plugins(cfg)?;
+    for l in p.values() {
+        let tools: Vec<&str> = l.specs().iter().map(|s| s.name).collect();
+        eprintln!("✓ plugin {} {} (sha256 {}) : {}", l.name(), l.version(), l.sha256(), tools.join(", "));
+    }
+    Ok(p)
 }
 
 fn main() -> ExitCode {
@@ -190,7 +203,7 @@ fn main() -> ExitCode {
                 let (cfg, key) = load(&cli.config)?;
                 let tok = raidee_trust::JoinToken::decode(&token).map_err(|e| e.to_string())?;
                 match install::enroll(&cfg, &key, &tok.secret)? {
-                    conn::Outcome::Accepted => eprintln!("✓ enrôlé"),
+                    conn::Outcome::Accepted(_) => eprintln!("✓ enrôlé"),
                     conn::Outcome::Refused(c, m) => return Err(format!("{c} : {m}")),
                 }
                 Ok(())
@@ -203,7 +216,11 @@ fn main() -> ExitCode {
                     Ok(k) => k,
                     Err(e) => return fail(e),
                 };
-                let exec = Arc::new(mission::Executor::new(&cfg, exec_key));
+                let plugins = match plugins(&cfg) {
+                    Ok(p) => p,
+                    Err(e) => return fail(e),
+                };
+                let exec = Arc::new(mission::Executor::new(&cfg, exec_key, &plugins));
                 for c in &exec.critical {
                     eprintln!("✗ protection critique inactive : {c} — toute mission sera refusée");
                 }
@@ -220,7 +237,7 @@ fn main() -> ExitCode {
             Err(e) => fail(e),
         },
         Cmd::Stdio => todo("stdio (mode bastion)"),
-        Cmd::Config(ConfigCmd::Validate) => match Config::load(&cli.config) {
+        Cmd::Config(ConfigCmd::Validate) => match Config::load(&cli.config).and_then(|c| plugins(&c).map(|_| c)) {
             Ok(c) => {
                 println!("✓ {} : {} cible(s)", cli.config.display(), c.target.len());
                 ExitCode::SUCCESS
@@ -258,7 +275,11 @@ fn main() -> ExitCode {
                 Err(e) => return fail(e),
             };
             println!("✓ configuration : {} cible(s)", cfg.target.len());
-            let exec = mission::Executor::new(&cfg, key);
+            let plugins = match plugins(&cfg) {
+                Ok(p) => p,
+                Err(e) => return fail(e),
+            };
+            let exec = mission::Executor::new(&cfg, key, &plugins);
             for c in &exec.critical {
                 println!("✗ CRITIQUE : {c}");
             }
@@ -283,7 +304,7 @@ fn main() -> ExitCode {
                     conn::handshake(&mut ws, &cfg, &key2, None).await
                 });
                 match r {
-                    Ok(conn::Outcome::Accepted) => println!("✓ serveur {} joignable, identité acceptée", cfg.raidlet.server_url),
+                    Ok(conn::Outcome::Accepted(_)) => println!("✓ serveur {} joignable, identité acceptée", cfg.raidlet.server_url),
                     Ok(conn::Outcome::Refused(c, m)) => {
                         ok = false;
                         println!("✗ serveur : {c} — {m}");
@@ -296,9 +317,9 @@ fn main() -> ExitCode {
             }
             if ok { ExitCode::SUCCESS } else { ExitCode::from(1) }
         }
-        Cmd::Exec { target, script } => match Config::load(&cli.config) {
-            Ok(cfg) => match cfg.target.get(&target) {
-                Some(t) => match config::build_sandbox(t).run(&script, raidee_sandbox::Budget::default()) {
+        Cmd::Exec { target, script } => match Config::load(&cli.config).and_then(|c| plugins(&c).map(|p| (c, p))) {
+            Ok((cfg, plugins)) => match cfg.target.get(&target) {
+                Some(t) => match config::build_sandbox(t, &plugins).run(&script, raidee_sandbox::Budget::default()) {
                     Ok(o) => {
                         let (out, _) = redact::redact(&String::from_utf8_lossy(&o.stdout));
                         let (err, _) = redact::redact(&String::from_utf8_lossy(&o.stderr));

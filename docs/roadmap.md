@@ -10,7 +10,11 @@ Each stage has an **exit criterion**. The next one does not start before it is m
 | **v3** | `snapshot` and diffs | `snapshot --diff` is the first useful call on N replayed incidents |
 | **v4** | incoming alerts (Alertmanager/Grafana webhook) → pre-diagnosis; `findings` | a pre-diagnosis attached to a real alert, judged useful by the on-call |
 | **done (ADR 0015)** | `native` ring: proposals inbox, human approval (CLI, web UI), raidlet groups and `off` / `human` / `danger` policies, privileged executor `raidee-executor` | `tests/redteam/inbox.sh`; attack tests for the raidlet and `raidee-executor` |
-| **later** | approval signed by the human (personal key, WebAuthn) verified by `raidee-executor`; notification channels; plugins as WASM components | — |
+| **done (ADR 0024)** | out-of-tree plugins: WASM core modules (no WASI) loaded by the raidlet, pinned by SHA-256, I/O only through the target's capabilities; guest SDK and example | `tests/redteam/plugins.sh`; attack tests of `raidee-plugin-host` |
+| **done (ADR 0026)** | server without volume nor database server: SQLite encrypted at rest (sqlite3mc) and continuously replicated to S3 (WAL shipping, generations, restore at startup, zero loss on SIGTERM) | `tests/redteam/replica.sh` (real S3: Garage); replication and encryption attack tests of `raidee-server` |
+| **done (ADR 0027, 0028)** | missions bound to the raidlet's session (no replay after a reconnection or restart); hybrid post-quantum key exchange (P-384 + ML-KEM-1024) on every raidee link, classical refused | `tests/redteam/tls.sh`, `raidee_trust::tls` tests, raidlet session tests |
+| **done (ADR 0029)** | hybrid post-quantum signatures (Ed25519 + ML-DSA-87) for missions, results, authentication, enrollment tokens and releases; in-band migration of existing keys | `tests/redteam/pq.sh` (real migration from v0.4.0); `raidee-trust` attack tests |
+| **later** | approval signed by the human (personal key, WebAuthn) verified by `raidee-executor`; notification channels; plugins as WASM *components* (WIT) on top of the v1 ABI, if wasmi supports them | — |
 | **never** | home-made intrusion detection (ADR 0006), write capabilities in the raidlet (I1) | — |
 
 ## Target test environment

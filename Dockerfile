@@ -25,10 +25,13 @@ ENV CC_x86_64_unknown_linux_musl=musl-gcc \
     CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUSTFLAGS="-C target-feature=+crt-static"
 WORKDIR /src
 COPY Cargo.toml Cargo.lock rustfmt.toml ./
+# .cargo/config.toml : coupe pkg-config pour libsqlite3-sys (le SQLite lié est sqlite3mc, ADR 0026)
+COPY .cargo .cargo
 COPY crates crates
 COPY plugins plugins
-# les unités systemd sont embarquées dans les binaires (include_str!)
+# les unités systemd et les migrations PostgreSQL sont embarquées dans les binaires (include_str!)
 COPY deploy/systemd deploy/systemd
+COPY deploy/postgres deploy/postgres
 RUN --mount=type=cache,id=raidee-cargo-registry,target=/usr/local/cargo/registry \
     --mount=type=cache,id=raidee-cargo-git,target=/usr/local/cargo/git \
     --mount=type=cache,id=raidee-target,target=/src/target \

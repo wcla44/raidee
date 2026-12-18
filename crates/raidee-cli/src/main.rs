@@ -9,7 +9,7 @@ mod out;
 
 use clap::{Args, CommandFactory, Parser, Subcommand};
 use client::{CallError, Client};
-use raidee_cli_kit::{Exit, GlobalArgs, Shell, help_styles, print_completion, todo};
+use raidee_cli_kit::{Exit, GlobalArgs, Output, Shell, help_styles, print_completion, todo};
 use serde_json::json;
 use std::io::{BufRead, Write};
 use std::process::ExitCode;
@@ -96,6 +96,12 @@ enum Cmd {
     /// Politiques d'application des écritures, par groupe (environnement) ou par raidlet.
     #[command(subcommand)]
     Policy(PolicyCmd),
+    /// Groupes de raidlets (environnements : prod, staging…) et leur politique d'écriture.
+    #[command(subcommand)]
+    Group(GroupCmd),
+    /// Groupes, politiques et placements décrits « as code » : exporter, comparer, appliquer.
+    #[command(subcommand)]
+    Inventory(InventoryCmd),
 
     // --- administration ------------------------------------------------------------------------
     /// Jetons d'enrôlement des raidlets.
@@ -148,9 +154,13 @@ struct Login {
     /// Lire le jeton depuis un fichier (sinon : demande interactive, ou SSO plus tard).
     #[arg(long)]
     token_file: Option<std::path::PathBuf>,
-    /// Empreinte attendue du serveur (sha256:…), si le certificat n'est pas signé par une AC connue.
-    #[arg(long)]
+    /// Empreinte attendue du serveur (sha256:…) : serveur joint en direct (certificat auto-signé).
+    #[arg(long, conflicts_with = "ca")]
     fingerprint: Option<String>,
+    /// Vérifier le serveur par une autorité de certification : `system` ou un fichier PEM
+    /// (serveur derrière un proxy qui termine TLS, ingress).
+    #[arg(long)]
+    ca: Option<String>,
     /// Nom du contexte (défaut : nom d'hôte du serveur).
     #[arg(long)]
     name: Option<String>,
@@ -333,6 +343,60 @@ enum PolicyCmd {
 }
 
 #[derive(Subcommand)]
+enum GroupCmd {
+    /// Groupes, politique effective et membres.
+    Ls,
+    /// Créer un groupe (admin).
+    Create {
+        /// Nom.
+        name: String,
+        /// Description.
+        #[arg(long, default_value = "")]
+        description: String,
+        /// Politique d'écriture du groupe (défaut : human).
+        #[arg(long, value_parser = ["off", "human", "danger"])]
+        apply: Option<String>,
+    },
+    /// Modifier un groupe (admin).
+    Set {
+        /// Nom.
+        name: String,
+        /// Nouvelle description.
+        #[arg(long)]
+        description: Option<String>,
+        /// Politique d'écriture ; inherit : revenir au défaut (human).
+        #[arg(long, value_parser = ["off", "human", "danger", "inherit"])]
+        apply: Option<String>,
+    },
+    /// Supprimer un groupe vide (admin ; jamais `default`).
+    Rm {
+        /// Nom.
+        name: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum InventoryCmd {
+    /// Écrire l'état actuel en TOML (point de départ du fichier versionné).
+    Export,
+    /// Montrer ce que `apply` changerait, sans rien changer (code 10 s'il y a une dérive).
+    Diff(InventoryFile),
+    /// Appliquer un inventaire, tout ou rien (admin).
+    Apply(InventoryFile),
+}
+
+#[derive(clap::Args)]
+struct InventoryFile {
+    /// Fichier TOML (`-` : entrée standard).
+    #[arg(short = 'f', long = "file")]
+    file: String,
+    /// Le fichier décrit TOUT : supprimer les groupes qu'il ne déclare pas, remettre dans
+    /// `default` (sans surcharge) les raidlets qu'il ne déclare pas.
+    #[arg(long)]
+    prune: bool,
+}
+
+#[derive(Subcommand)]
 enum JoinTokenCmd {
     /// Créer un jeton d'enrôlement (usage unique).
     Create {
@@ -344,6 +408,9 @@ enum JoinTokenCmd {
         /// Approuver automatiquement l'enrôlement (sinon : `raidee raidlet approve`).
         #[arg(long)]
         auto_approve: bool,
+        /// Groupe d'arrivée (sinon : le placement déclaré par l'inventaire, puis `default`).
+        #[arg(long)]
+        group: Option<String>,
     },
     /// Lister les jetons actifs.
     Ls,
@@ -368,7 +435,8 @@ enum RaidletCmd {
         /// Nom.
         name: String,
     },
-    /// Ranger un raidlet dans un groupe (environnement : prod, staging, dev…).
+    /// Ranger un raidlet dans un groupe (environnement : prod, staging, dev…), même avant son
+    /// enrôlement.
     Group {
         /// Nom du raidlet.
         name: String,
@@ -457,8 +525,7 @@ fn secs(v: &str) -> Result<i64, CallError> {
 }
 
 fn login(a: Login) -> Result<ExitCode, CallError> {
-    let fp =
-        a.fingerprint.ok_or_else(|| CallError("--fingerprint sha256:… requis (affiché par raidee server init)".into(), Exit::Usage))?;
+    let trust = client::Trust::from_flags(a.fingerprint, a.ca)?;
     let token = match a.token_file {
         Some(f) => std::fs::read_to_string(&f).map_err(|e| CallError(format!("{} : {e}", f.display()), Exit::Usage))?.trim().to_string(),
         None => match std::env::var("RAIDEE_TOKEN") {
@@ -472,11 +539,12 @@ fn login(a: Login) -> Result<ExitCode, CallError> {
         },
     };
     let name = a.name.unwrap_or_else(|| a.url.trim_start_matches("https://").split([':', '/']).next().unwrap_or("raidee").to_string());
-    let c = Client::new(&a.url, &fp, &token)?;
+    let c = Client::new(&a.url, &trust, &token)?;
     let me = c.get("/api/v1/whoami")?;
     let mut cfg = client::load();
     let release_key = a.release_key.clone().or_else(|| cfg.contexts.get(&name).and_then(|c| c.release_key.clone()));
-    cfg.contexts.insert(name.clone(), client::Context { url: a.url.clone(), fingerprint: fp, release_key });
+    let (fingerprint, ca) = trust.to_context();
+    cfg.contexts.insert(name.clone(), client::Context { url: a.url.clone(), fingerprint, ca, release_key });
     cfg.current = Some(name.clone());
     client::save(&cfg).map_err(|e| CallError(e, Exit::Error))?;
     client::set_token(&name, Some(&token)).map_err(|e| CallError(e, Exit::Error))?;
@@ -533,6 +601,166 @@ fn mcp_stdio(c: &Client) -> Result<ExitCode, CallError> {
         }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+fn danger_warning(scope: &str) {
+    eprintln!("{} {scope} : les agents appliqueront EUX-MÊMES leurs propositions, sans validation humaine", out::brand("⚠ danger"));
+}
+
+fn group(c: &Client, fmt: out::Fmt, cmd: GroupCmd) -> Result<ExitCode, CallError> {
+    match cmd {
+        GroupCmd::Ls => {
+            let r = c.get("/api/v1/groups")?;
+            let rows = r["groups"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|g| {
+                    let members: Vec<String> = g["members"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .map(|m| {
+                            let n = m["name"].as_str().unwrap_or("").to_string();
+                            if m["enrolled"].as_bool() == Some(false) { format!("{n}*") } else { n }
+                        })
+                        .collect();
+                    let inherited = if g["apply"].is_null() { " (défaut)" } else { "" };
+                    vec![
+                        g["name"].as_str().unwrap_or("").into(),
+                        format!("{}{inherited}", apply_label(g["effective"].as_str().unwrap_or(""))),
+                        members.join(","),
+                        g["description"].as_str().unwrap_or("").into(),
+                    ]
+                })
+                .collect();
+            out::table(fmt, &["GROUPE", "ÉCRITURES", "MEMBRES", "DESCRIPTION"], rows, &r);
+            if !fmt.is_json() {
+                eprintln!("* : placé d'avance, pas encore enrôlé");
+            }
+        }
+        GroupCmd::Create { name, description, apply } => {
+            c.post("/api/v1/groups", &json!({"name": name, "description": description, "apply": apply}))?;
+            if apply.as_deref() == Some("danger") {
+                danger_warning(&format!("group:{name}"));
+            }
+            out::ok(&format!("groupe {name} créé"));
+        }
+        GroupCmd::Set { name, description, apply } => {
+            if description.is_none() && apply.is_none() {
+                return Err(CallError("rien à changer : --description et/ou --apply".into(), Exit::Usage));
+            }
+            if let Some(d) = description {
+                c.put(&format!("/api/v1/groups/{name}"), &json!({"description": d}))?;
+            }
+            if let Some(a) = apply {
+                let scope = format!("group:{name}");
+                let body = if a == "inherit" { json!({"scope": scope}) } else { json!({"scope": scope, "apply": a}) };
+                c.put("/api/v1/policies", &body)?;
+                if a == "danger" {
+                    danger_warning(&scope);
+                }
+            }
+            out::ok(&format!("groupe {name} modifié"));
+        }
+        GroupCmd::Rm { name } => {
+            c.delete(&format!("/api/v1/groups/{name}"))?;
+            out::ok(&format!("groupe {name} supprimé"));
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// En-tête du fichier exporté : le format se documente lui-même.
+const INVENTORY_HEADER: &str = "\
+# raidee inventory (ADR 0021) — apply with: raidee inventory apply -f <file> [--prune]
+#
+# [groups.<name>]      description = \"…\", apply = \"off\" | \"human\" | \"danger\" (absent: human)
+# [raidlets.<name>]    group = \"<group>\" (absent: default), apply = override (absent: inherit the group)
+#
+# A raidlet declared here lands in its group when it enrolls; one that is not declared lands in
+# the group of its join token, else in `default`.
+
+";
+
+fn read_inventory(f: &InventoryFile) -> Result<serde_json::Value, CallError> {
+    let text = if f.file == "-" {
+        let mut s = String::new();
+        std::io::Read::read_to_string(&mut std::io::stdin(), &mut s).map_err(|e| CallError(format!("stdin : {e}"), Exit::Usage))?;
+        s
+    } else {
+        std::fs::read_to_string(&f.file).map_err(|e| CallError(format!("{} : {e}", f.file), Exit::Usage))?
+    };
+    // le serveur valide (champs inconnus, modes, noms) ; ici, seulement la syntaxe TOML
+    let v: toml::Value = toml::from_str(&text).map_err(|e| CallError(format!("{} : TOML invalide : {e}", f.file), Exit::Usage))?;
+    serde_json::to_value(v).map_err(|e| CallError(e.to_string(), Exit::Error))
+}
+
+fn print_changes(changes: &serde_json::Value, applied: bool) {
+    let list = changes.as_array().cloned().unwrap_or_default();
+    if list.is_empty() {
+        out::ok("rien à changer : l'inventaire est appliqué");
+        return;
+    }
+    for ch in &list {
+        let (op, kind, name) = (ch["op"].as_str().unwrap_or(""), ch["kind"].as_str().unwrap_or(""), ch["name"].as_str().unwrap_or(""));
+        let show = |v: &serde_json::Value| v.as_str().map(str::to_string).unwrap_or_else(|| "(hérite)".into());
+        let (sign, line) = match (op, kind) {
+            ("create", _) => ("+", format!("groupe {name}")),
+            ("delete", _) => ("-", format!("groupe {name}")),
+            (_, "description") => ("~", format!("{name} : description « {} » → « {} »", show(&ch["from"]), show(&ch["to"]))),
+            (_, "placement") => ("~", format!("{name} : groupe {} → {}", show(&ch["from"]), show(&ch["to"]))),
+            _ => ("~", format!("{name} : écritures {} → {}", show(&ch["from"]), show(&ch["to"]))),
+        };
+        println!("{sign} {line}");
+        if kind == "policy" && ch["to"].as_str() == Some("danger") {
+            danger_warning(name);
+        }
+    }
+    let n = list.len();
+    if applied {
+        out::ok(&format!("{n} changement(s) appliqué(s)"));
+    } else {
+        eprintln!("{n} changement(s) prévu(s) ; rien n'a été modifié");
+    }
+}
+
+fn inventory(c: &Client, json_out: bool, cmd: InventoryCmd) -> Result<ExitCode, CallError> {
+    match cmd {
+        InventoryCmd::Export => {
+            let inv = c.get("/api/v1/inventory")?;
+            if json_out {
+                println!("{inv}");
+            } else {
+                // TOML même hors terminal : `raidee inventory export > inventory.toml`
+                let t = toml::to_string(&inv).map_err(|e| CallError(e.to_string(), Exit::Error))?;
+                print!("{INVENTORY_HEADER}{t}");
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        InventoryCmd::Diff(f) => {
+            let body = read_inventory(&f)?;
+            let r = c.post(&format!("/api/v1/inventory?dry_run=true&prune={}", f.prune), &body)?;
+            if json_out {
+                println!("{r}");
+            } else {
+                print_changes(&r["changes"], false);
+            }
+            // code 10 s'il y a des différences (comme `upgrade --check`) : détecter une dérive en CI
+            let drift = r["changes"].as_array().is_some_and(|a| !a.is_empty());
+            Ok(if drift { ExitCode::from(10) } else { ExitCode::SUCCESS })
+        }
+        InventoryCmd::Apply(f) => {
+            let body = read_inventory(&f)?;
+            let r = c.post(&format!("/api/v1/inventory?prune={}", f.prune), &body)?;
+            if json_out {
+                println!("{r}");
+            } else {
+                print_changes(&r["changes"], true);
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+    }
 }
 
 fn apply_label(m: &str) -> String {
@@ -1046,9 +1274,10 @@ fn dispatch(cli: Cli) -> Result<ExitCode, CallError> {
             }
             Ok(ExitCode::SUCCESS)
         }
-        Cmd::JoinToken(JoinTokenCmd::Create { name, ttl, auto_approve }) => {
+        Cmd::JoinToken(JoinTokenCmd::Create { name, ttl, auto_approve, group }) => {
             let c = Client::from_context(ctx)?;
-            let r = c.post("/api/v1/join-tokens", &json!({"name": name, "ttl_s": secs(&ttl)?, "auto_approve": auto_approve}))?;
+            let r =
+                c.post("/api/v1/join-tokens", &json!({"name": name, "ttl_s": secs(&ttl)?, "auto_approve": auto_approve, "group": group}))?;
             println!("{}", r["token"].as_str().unwrap_or(""));
             if !cli.global.quiet {
                 eprintln!("→ sur la machine : sudo raidlet install --preset node --join <jeton>   (usage unique, expire dans {ttl})");
@@ -1251,10 +1480,13 @@ fn dispatch(cli: Cli) -> Result<ExitCode, CallError> {
         }
         Cmd::Raidlet(RaidletCmd::Group { name, group }) => {
             let c = Client::from_context(ctx)?;
-            c.put(&format!("/api/v1/raidlets/{name}/group"), &json!({"group": group}))?;
-            out::ok(&format!("raidlet {name} → groupe {group}"));
+            let r = c.put(&format!("/api/v1/raidlets/{name}/group"), &json!({"group": group}))?;
+            let later = if r["enrolled"].as_bool() == Some(false) { " (à son enrôlement)" } else { "" };
+            out::ok(&format!("raidlet {name} → groupe {group}{later}"));
             Ok(ExitCode::SUCCESS)
         }
+        Cmd::Group(cmd) => group(&Client::from_context(ctx)?, fmt, cmd),
+        Cmd::Inventory(cmd) => inventory(&Client::from_context(ctx)?, matches!(cli.global.output, Output::Json), cmd),
         Cmd::Doctor => Ok(todo("doctor")),
     }
 }

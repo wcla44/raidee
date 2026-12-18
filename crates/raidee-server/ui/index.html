@@ -40,6 +40,7 @@
     <span id="live" class="live off" title="flux d'événements" data-i18n-title="live.title"><i></i><b>hors ligne</b></span>
     <span id="upd" class="upd" hidden></span>
     <button id="inbox-btn" class="btn ghost inbox-btn" type="button" title="Inbox : actions en écriture proposées" data-i18n-title="inbox.btn.title">⟁ Inbox <b id="inbox-n" class="inbox-n" hidden>0</b></button>
+    <button id="groups-btn" class="btn ghost" type="button" title="Groupes (environnements) et politique d'écriture" data-i18n-title="groups.btn.title" data-i18n="groups.btn">▦ Groupes</button>
     <span id="me" class="me"></span>
     <div class="lang" role="group" aria-label="Langue" data-i18n-aria="lang.title"><button type="button" data-lang="fr">FR</button><button type="button" data-lang="en">EN</button></div>
     <button id="logout" class="btn ghost" type="button" data-i18n="logout">Quitter</button>
@@ -97,6 +98,28 @@
       <ol id="inbox-list" class="inbox-list"></ol>
       <div id="inbox-detail" class="inbox-detail"></div>
     </div>
+  </section>
+
+  <section id="groups" class="inbox groups glass" hidden aria-label="Groupes de raidlets" data-i18n-aria="groups.aria">
+    <div class="inbox-h">
+      <h2 data-i18n="groups.title">Groupes</h2>
+      <span class="muted small" data-i18n="groups.sub">environnements · politique d'écriture appliquée à leurs raidlets, surchargeable par raidlet</span>
+      <button type="button" id="groups-close" class="btn ghost small" data-i18n="close">Fermer</button>
+    </div>
+    <div id="groups-err"></div>
+    <form id="grp-create" class="grp-create" autocomplete="off" hidden>
+      <input id="grp-name" type="text" maxlength="64" pattern="[A-Za-z0-9._\-]{1,64}" required spellcheck="false" placeholder="nom (A-Z a-z 0-9 . _ -)" aria-label="nom" data-i18n-placeholder="grp.name_ph" data-i18n-aria="grp.name">
+      <input id="grp-desc" type="text" maxlength="200" placeholder="description (facultative)" aria-label="description" data-i18n-placeholder="grp.desc_ph" data-i18n-aria="grp.desc">
+      <select id="grp-apply" aria-label="politique d'écriture" data-i18n-aria="grp.policy">
+        <option value="" data-i18n="pol.inherit_default">hériter du défaut (human)</option>
+        <option value="off" data-i18n="pol.off">off · aucune écriture</option>
+        <option value="human" data-i18n="pol.human">human · validation humaine</option>
+        <option value="danger" data-i18n="pol.danger">danger · l'agent applique</option>
+      </select>
+      <button type="submit" id="grp-submit" class="btn primary small">Créer</button>
+      <button type="button" id="grp-cancel" class="btn ghost small" hidden>Annuler</button>
+    </form>
+    <div id="groups-list" class="grp-list"></div>
   </section>
 
   <aside class="side">

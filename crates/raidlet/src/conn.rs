@@ -17,8 +17,8 @@ type Ws = tokio_tungstenite::WebSocketStream<tokio_rustls::client::TlsStream<Tcp
 /// Issue d'une poignée de main.
 #[derive(Debug)]
 pub enum Outcome {
-    /// Accepté.
-    Accepted,
+    /// Accepté ; le nonce du défi identifie la session.
+    Accepted(String),
     /// Refusé par le serveur (code, message).
     Refused(String, String),
 }
@@ -67,7 +67,8 @@ async fn recv(ws: &mut Ws) -> Result<ToRaidlet, String> {
     }
 }
 
-/// Poignée de main : `Connect` → `Challenge` → `Proof` → `Accepted`.
+/// Poignée de main : `Connect` → `Challenge` → `Proof` → `Accepted`. Accepté : renvoie aussi
+/// le nonce du défi, qui identifie la session (les missions doivent le porter, ADR 0027).
 pub async fn handshake(ws: &mut Ws, cfg: &Config, key: &Keypair, join_secret: Option<String>) -> Result<Outcome, String> {
     send(
         ws,
@@ -87,7 +88,7 @@ pub async fn handshake(ws: &mut Ws, cfg: &Config, key: &Keypair, join_secret: Op
     let signature = sign_auth(key, &nonce, &cfg.raidlet.name, &cfg.raidlet.server_cert_fp);
     send(ws, &FromRaidlet::Proof { signature }).await?;
     match recv(ws).await? {
-        ToRaidlet::Accepted => Ok(Outcome::Accepted),
+        ToRaidlet::Accepted => Ok(Outcome::Accepted(nonce)),
         ToRaidlet::Error { code, message } => Ok(Outcome::Refused(code, message)),
         other => Err(format!("réponse inattendue : {other:?}")),
     }
@@ -129,12 +130,13 @@ pub async fn session(cfg: &Config, key: &Keypair, exec: SharedExecutor) -> Resul
         .ok()
         .map(|s| s.trim().to_string())
         .or_else(|| crate::config::join_from_env().filter(|t| t.name == cfg.raidlet.name).map(|t| t.secret));
-    match handshake(&mut ws, cfg, key, secret).await? {
-        Outcome::Accepted => {
+    let session: Arc<str> = match handshake(&mut ws, cfg, key, secret).await? {
+        Outcome::Accepted(nonce) => {
             let _ = std::fs::remove_file(&secret_path);
+            nonce.into()
         }
         Outcome::Refused(code, msg) => return Err(format!("refusé par le serveur ({code}) : {msg}")),
-    }
+    };
     send(&mut ws, &FromRaidlet::Hello(hello(cfg, &exec))).await?;
     eprintln!("raidlet {} : connecté à {} ({} cible(s))", cfg.raidlet.name, cfg.raidlet.server_url, exec.targets().len());
 
@@ -167,15 +169,20 @@ pub async fn session(cfg: &Config, key: &Keypair, exec: SharedExecutor) -> Resul
         };
         match parsed {
             ToRaidlet::Mission(m) => {
-                let (exec, tx, slots) = (exec.clone(), tx.clone(), slots.clone());
+                let (exec, tx, slots, session) = (exec.clone(), tx.clone(), slots.clone(), session.clone());
                 tokio::spawn(async move {
                     let Ok(_permit) = slots.acquire_owned().await else { return };
-                    let reply = tokio::task::spawn_blocking(move || exec.handle(*m)).await;
+                    let reply = tokio::task::spawn_blocking(move || exec.handle(*m, &session)).await;
                     if let Ok(r) = reply {
                         let _ = tx.send(r).await;
                     }
                 });
             }
+            ToRaidlet::ServerKey { key, proof } => match exec.adopt_server_key(&key, &proof, &session) {
+                Ok(true) => eprintln!("raidlet {} : clé hybride du serveur adoptée (Ed25519 + ML-DSA-87)", cfg.raidlet.name),
+                Ok(false) => {}
+                Err(e) => break Err(e),
+            },
             ToRaidlet::Ping => {
                 let _ = tx.send(FromRaidlet::Pong).await;
             }

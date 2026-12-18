@@ -7,6 +7,7 @@ use raidee_caps::journal::Journalctl;
 use raidee_caps::net::{Allow, Prober};
 use raidee_caps::vfs::{HostFs, VfsPolicy};
 use raidee_plugin_api::{Plugin, Tool};
+use raidee_plugin_host::LoadedPlugin;
 use raidee_sandbox::{Caps, Sandbox};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -21,7 +22,22 @@ pub struct Config {
     /// Cibles servies.
     #[serde(default)]
     pub target: BTreeMap<String, TargetCfg>,
+    /// Plugins hors arbre (modules WASM, ADR 0024), épinglés par leur sha256.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub plugin: BTreeMap<String, PluginCfg>,
 }
+
+/// Un plugin hors arbre `[plugin.<nom>]` : un module WASM épinglé par son empreinte.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PluginCfg {
+    /// Chemin absolu du module (`.wasm`).
+    pub path: PathBuf,
+    /// SHA-256 du module, en hexadécimal : vérifié AVANT toute analyse du module.
+    pub sha256: String,
+}
+
+/// Plugins chargés, par nom.
+pub type Plugins = BTreeMap<String, Arc<LoadedPlugin>>;
 
 /// Section `[raidlet]`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -79,6 +95,10 @@ pub struct TargetCfg {
     /// humaine) seulement s'il est listé ici. Plafond local : le serveur ne peut pas l'imposer.
     #[serde(default = "default_rings")]
     pub rings: Vec<String>,
+    /// Plugins hors arbre dont les outils sont proposés sur cette cible (déclarés dans
+    /// `[plugin.<nom>]`). Un outil n'apparaît que si la cible accorde aussi ses capacités.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plugins: Vec<String>,
     /// Politique `vfs`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vfs: Option<VfsCfg>,
@@ -97,6 +117,98 @@ pub struct TargetCfg {
     /// Puits de logs (backend « loki » ou « graylog »).
     #[serde(default, rename = "logs-ro", skip_serializing_if = "Option::is_none")]
     pub logs_ro: Option<HttpCfg>,
+    /// PostgreSQL en lecture (ADR 0023).
+    #[serde(default, rename = "sql-ro", skip_serializing_if = "Option::is_none")]
+    pub sql_ro: Option<SqlCfg>,
+}
+
+impl TargetCfg {
+    /// La section HTTP d'une capacité d'observabilité.
+    fn http_of(&self, cap: &str) -> Option<&HttpCfg> {
+        match cap {
+            "metrics-ro" => self.metrics_ro.as_ref(),
+            "alerts-ro" => self.alerts_ro.as_ref(),
+            "logs-ro" => self.logs_ro.as_ref(),
+            _ => None,
+        }
+    }
+}
+
+/// `sql-ro` : une base PostgreSQL (ADR 0023). Exactement UNE source d'adresse et de compte ;
+/// jamais de mot de passe en clair dans ce fichier (I3).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SqlCfg {
+    /// DSN sans mot de passe (`host=… port=… dbname=… user=…` ou URL `postgresql://…`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dsn: Option<String>,
+    /// Avec `dsn` : fichier du mot de passe.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub password_file: Option<PathBuf>,
+    /// Avec `dsn` : variable d'environnement du mot de passe.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub password_env: Option<String>,
+    /// Fichier contenant un DSN complet (mot de passe compris).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dsn_file: Option<PathBuf>,
+    /// Variable d'environnement contenant un DSN complet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dsn_env: Option<String>,
+    /// Fichier d'identifiants JSON (forme « base gérée » : user, password, database, writers…).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credentials_file: Option<PathBuf>,
+    /// `verify-full` (défaut : TLS obligatoire, certificat et nom vérifiés) ou `disable`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls: Option<String>,
+    /// AC du serveur (sinon : magasin d'AC du système).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ca_file: Option<PathBuf>,
+    /// Durée maximale d'une instruction (défaut 5s, plafond 60s).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub statement_timeout: Option<String>,
+    /// Lignes maximales d'un résultat (défaut 1000, plafond 100000).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_rows: Option<u64>,
+    /// Octets maximaux d'un résultat (défaut 4 Mio, plafond 16 Mio).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_bytes: Option<u64>,
+    /// Délai de connexion (défaut 5s).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connect_timeout: Option<String>,
+}
+
+impl SqlCfg {
+    /// Construit la capacité (sans se connecter) ; toute incohérence est une erreur.
+    pub fn build(&self) -> Result<raidee_caps::sql::Postgres, String> {
+        use raidee_caps::secret::Secret;
+        use raidee_caps::sql::{Postgres, SqlPolicy, SqlSource, SqlTls};
+        let password = Secret::from_fields("password", self.password_file.as_ref(), self.password_env.as_ref())?;
+        let dsn_secret = Secret::from_fields("dsn", self.dsn_file.as_ref(), self.dsn_env.as_ref())?;
+        let source = match (&self.dsn, dsn_secret, &self.credentials_file) {
+            (Some(dsn), None, None) => SqlSource::Dsn { dsn: dsn.clone(), password },
+            (None, Some(s), None) if password.is_none() => SqlSource::DsnSecret(s),
+            (None, None, Some(f)) if password.is_none() => SqlSource::Credentials(f.clone()),
+            (None, None, None) => return Err("une source requise : dsn, dsn_file, dsn_env ou credentials_file".into()),
+            _ => return Err("une seule source : dsn (+ password_file/password_env), dsn_file, dsn_env ou credentials_file".into()),
+        };
+        let tls = match self.tls.as_deref() {
+            None | Some("verify-full") => SqlTls::VerifyFull,
+            Some("disable") => SqlTls::Disable,
+            Some(o) => return Err(format!("tls : « verify-full » ou « disable » attendu, pas « {o} »")),
+        };
+        let dur = |v: &Option<String>, what: &str, d: std::time::Duration| match v {
+            Some(s) => raidee_plugin_api::parse_duration(s).ok_or_else(|| format!("{what} : durée attendue (5s, 1m)")),
+            None => Ok(d),
+        };
+        let def = SqlPolicy::default();
+        let policy = SqlPolicy {
+            statement_timeout: dur(&self.statement_timeout, "statement_timeout", def.statement_timeout)?,
+            max_rows: self.max_rows.unwrap_or(def.max_rows),
+            max_bytes: self.max_bytes.unwrap_or(def.max_bytes),
+            connect_timeout: dur(&self.connect_timeout, "connect_timeout", def.connect_timeout)?,
+        };
+        Postgres::new(source, tls, self.ca_file.as_deref(), policy)
+    }
 }
 
 /// `k8s-ro`.
@@ -150,6 +262,46 @@ pub struct HttpCfg {
     /// Voir `max_range`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeout: Option<String>,
+    /// Tenant multi-tenant (Mimir, Loki, Alertmanager de Mimir) : en-tête `X-Scope-OrgID`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tenant: Option<String>,
+    /// `bearer` ou `basic` (défaut : porteur si un jeton est configuré).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth: Option<String>,
+    /// Utilisateur de l'authentification basique (défaut : le tenant).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user: Option<String>,
+    /// Jeton (ou mot de passe basique) lu dans cette variable d'environnement, au lieu de `token_file`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token_env: Option<String>,
+}
+
+impl HttpCfg {
+    /// Tenant et authentification (metrics-ro, alerts-ro, logs-ro Loki) ; `None` : comportement
+    /// historique (jeton porteur de `token_file`, sans tenant).
+    pub fn access(&self) -> Result<Option<raidee_caps::obs::Access>, String> {
+        use raidee_caps::obs::{Access, BackendAuth};
+        use raidee_caps::secret::Secret;
+        if self.tenant.is_none() && self.auth.is_none() && self.user.is_none() && self.token_env.is_none() {
+            return Ok(None);
+        }
+        let secret = Secret::from_fields("jeton", self.token_file.as_ref(), self.token_env.as_ref())?;
+        let auth = match (self.auth.as_deref(), secret) {
+            (Some("basic"), Some(s)) => {
+                let user = self.user.clone().or_else(|| self.tenant.clone()).ok_or("auth basic : user (ou tenant) requis")?;
+                BackendAuth::Basic { user, password: s }
+            }
+            (Some("basic"), None) => return Err("auth basic : token_file ou token_env requis (mot de passe)".into()),
+            (Some("bearer") | None, Some(s)) => BackendAuth::Bearer(s),
+            (Some("bearer"), None) => return Err("auth bearer : token_file ou token_env requis".into()),
+            (None, None) => BackendAuth::Legacy,
+            (Some(o), _) => return Err(format!("auth : « bearer » ou « basic » attendu, pas « {o} »")),
+        };
+        if self.user.is_some() && !matches!(auth, BackendAuth::Basic { .. }) {
+            return Err("user : seulement avec auth = \"basic\"".into());
+        }
+        Access::new(self.tenant.clone(), auth).map(Some)
+    }
 }
 
 /// Politique `vfs`.
@@ -181,6 +333,7 @@ pub fn preset_k8s() -> TargetCfg {
         kind: "k8s".into(),
         caps: vec!["k8s-ro".into(), "net-probe".into()],
         rings: default_rings(),
+        plugins: Vec::new(),
         vfs: None,
         net_probe: Some(NetCfg {
             allow: ["dns", "*.svc.cluster.local:*", "*.svc:*", "10.0.0.0/8:*", "172.16.0.0/12:*", "192.168.0.0/16:*"]
@@ -192,6 +345,7 @@ pub fn preset_k8s() -> TargetCfg {
         metrics_ro: None,
         alerts_ro: None,
         logs_ro: None,
+        sql_ro: None,
     }
 }
 
@@ -201,6 +355,7 @@ pub fn preset_node() -> TargetCfg {
         kind: "node".into(),
         caps: vec!["vfs".into(), "journal".into(), "systemd".into(), "net-probe".into()],
         rings: default_rings(),
+        plugins: Vec::new(),
         vfs: Some(VfsCfg {
             trees: [
                 "/etc",
@@ -245,6 +400,7 @@ pub fn preset_node() -> TargetCfg {
         metrics_ro: None,
         alerts_ro: None,
         logs_ro: None,
+        sql_ro: None,
         net_probe: Some(NetCfg {
             allow: ["dns", "127.0.0.0/8:*", "::1/128:*", "10.0.0.0/8:*", "172.16.0.0/12:*", "192.168.0.0/16:*"]
                 .iter()
@@ -292,16 +448,35 @@ impl Config {
         if self.target.is_empty() {
             return Err("aucune cible configurée".into());
         }
+        for (name, p) in &self.plugin {
+            if !raidee_plugin_host::manifest::valid_name(name) {
+                return Err(format!("plugin « {name} » : nom invalide ([a-z][a-z0-9-]{{0,31}})"));
+            }
+            if !p.path.is_absolute() {
+                return Err(format!("plugin {name} : chemin absolu attendu ({})", p.path.display()));
+            }
+            if p.sha256.len() != 64 || !p.sha256.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)) {
+                return Err(format!("plugin {name} : sha256 attendu (64 caractères hexadécimaux minuscules)"));
+            }
+        }
         for (name, t) in &self.target {
             for r in &t.rings {
                 if r != "sandbox" && r != "native" {
                     return Err(format!("cible {name} : anneau inconnu : {r}"));
                 }
             }
+            for p in &t.plugins {
+                if !self.plugin.contains_key(p) {
+                    return Err(format!("cible {name} : plugin non déclaré : {p} (section [plugin.{p}] attendue)"));
+                }
+            }
             if t.rings.iter().any(|r| r == "native") && self.raidlet.native_socket.is_none() {
                 return Err(format!("cible {name} : anneau native sans [raidlet] native_socket (exécuteur privilégié)"));
             }
             for c in &t.caps {
+                if let Some(h) = t.http_of(c) {
+                    h.access().map_err(|e| format!("cible {name} : {c} : {e}"))?;
+                }
                 match c.as_str() {
                     "vfs" if t.vfs.is_none() => return Err(format!("cible {name} : capacité vfs sans section [target.{name}.vfs]")),
                     "net-probe" if t.net_probe.is_none() => return Err(format!("cible {name} : capacité net-probe sans section")),
@@ -317,6 +492,20 @@ impl Config {
                             && t.logs_ro.as_ref().and_then(|h| h.token_file.as_ref()).is_none() =>
                     {
                         return Err(format!("cible {name} : logs-ro graylog : token_file requis"));
+                    }
+                    "logs-ro"
+                        if t.logs_ro.as_ref().is_some_and(|h| {
+                            h.backend.as_deref() == Some("graylog")
+                                && (h.tenant.is_some() || h.auth.is_some() || h.user.is_some() || h.token_env.is_some())
+                        }) =>
+                    {
+                        return Err(format!(
+                            "cible {name} : logs-ro graylog : ni tenant, ni auth, ni user, ni token_env (token_file seul)"
+                        ));
+                    }
+                    "sql-ro" => {
+                        let q = t.sql_ro.as_ref().ok_or_else(|| format!("cible {name} : capacité sql-ro sans section"))?;
+                        q.build().map_err(|e| format!("cible {name} : sql-ro : {e}"))?;
                     }
                     "vfs" | "journal" | "systemd" | "net-probe" | "k8s-ro" | "metrics-ro" | "alerts-ro" | "logs-ro" => {}
                     other => return Err(format!("cible {name} : capacité inconnue ou non disponible : {other}")),
@@ -349,7 +538,8 @@ pub fn join_from_env() -> Option<raidee_trust::JoinToken> {
 
 /// Construit les capacités et la sandbox d'une cible. Une capacité qui ne peut pas être construite
 /// (pas dans un pod, URL invalide…) est absente, et ses outils aussi ; l'erreur est journalisée.
-pub fn build_sandbox(t: &TargetCfg) -> Sandbox {
+/// Les outils des plugins hors arbre listés par la cible s'ajoutent aux outils intégrés.
+pub fn build_sandbox(t: &TargetCfg, plugins: &Plugins) -> Sandbox {
     let mut caps = Caps::default();
     let warn = |c: &str, e: String| eprintln!("! capacité {c} indisponible : {e}");
     for c in &t.caps {
@@ -381,7 +571,13 @@ pub fn build_sandbox(t: &TargetCfg) -> Sandbox {
             }
             "metrics-ro" => {
                 if let Some(h) = &t.metrics_ro {
-                    match raidee_caps::obs::Prometheus::new(&h.url, h.token_file.clone(), h.ca_file.clone()) {
+                    let r = raidee_caps::obs::Prometheus::new(&h.url, h.token_file.clone(), h.ca_file.clone()).and_then(|p| {
+                        Ok(match h.access()? {
+                            Some(a) => p.with_access(a),
+                            None => p,
+                        })
+                    });
+                    match r {
                         Ok(p) => caps.metrics = Some(Arc::new(p)),
                         Err(e) => warn("metrics-ro", e),
                     }
@@ -394,7 +590,14 @@ pub fn build_sandbox(t: &TargetCfg) -> Sandbox {
                             raidee_caps::obs::Graylog::new(&h.url, h.token_file.clone().unwrap_or_default(), h.ca_file.clone())
                                 .map(|g| Arc::new(g) as _)
                         }
-                        _ => raidee_caps::obs::Loki::new(&h.url, h.token_file.clone(), h.ca_file.clone()).map(|g| Arc::new(g) as _),
+                        _ => raidee_caps::obs::Loki::new(&h.url, h.token_file.clone(), h.ca_file.clone())
+                            .and_then(|l| {
+                                Ok(match h.access()? {
+                                    Some(a) => l.with_access(a),
+                                    None => l,
+                                })
+                            })
+                            .map(|g| Arc::new(g) as _),
                     };
                     match r {
                         Ok(l) => caps.logs = Some(l),
@@ -404,9 +607,23 @@ pub fn build_sandbox(t: &TargetCfg) -> Sandbox {
             }
             "alerts-ro" => {
                 if let Some(h) = &t.alerts_ro {
-                    match raidee_caps::obs::Alertmanager::new(&h.url, h.token_file.clone(), h.ca_file.clone()) {
+                    let r = raidee_caps::obs::Alertmanager::new(&h.url, h.token_file.clone(), h.ca_file.clone()).and_then(|a| {
+                        Ok(match h.access()? {
+                            Some(x) => a.with_access(x),
+                            None => a,
+                        })
+                    });
+                    match r {
                         Ok(a) => caps.alerts = Some(Arc::new(a)),
                         Err(e) => warn("alerts-ro", e),
+                    }
+                }
+            }
+            "sql-ro" => {
+                if let Some(q) = &t.sql_ro {
+                    match q.build() {
+                        Ok(p) => caps.sql = Some(Arc::new(p)),
+                        Err(e) => warn("sql-ro", e),
                     }
                 }
             }
@@ -418,7 +635,51 @@ pub fn build_sandbox(t: &TargetCfg) -> Sandbox {
             _ => {}
         }
     }
-    Sandbox::new(caps, all_tools())
+    let mut tools = all_tools();
+    // `validate` garantit que chaque plugin listé est déclaré, et `load_plugins` qu'il est chargé
+    for p in t.plugins.iter().filter_map(|p| plugins.get(p)) {
+        tools.extend(p.tools());
+    }
+    Sandbox::new(caps, tools)
+}
+
+/// Lit, vérifie et charge les plugins hors arbre déclarés (ADR 0024). **Fail-closed** : un module
+/// absent, trop gros, dont l'empreinte diffère, ou que l'hôte refuse (import interdit, manifeste
+/// invalide, nom réservé…) fait échouer le démarrage, avec la raison. Aucun plugin à moitié chargé.
+///
+/// Ce que l'ordre des opérations empêche : le module est lu UNE fois en mémoire, l'empreinte est
+/// calculée sur ces octets-là, puis ces MÊMES octets sont analysés (pas de fenêtre entre la
+/// vérification et l'usage) ; rien n'est analysé avant que l'empreinte ne corresponde.
+pub fn load_plugins(cfg: &Config) -> Result<Plugins, String> {
+    use std::io::Read;
+    let limits = raidee_plugin_host::Limits::default();
+    // noms réservés : outils intégrés, programmes de la sandbox, puis outils des plugins déjà chargés
+    let mut reserved: Vec<String> = all_tools().iter().map(|t| t.spec().name.to_string()).collect();
+    reserved.extend(raidee_sandbox::reserved_command_names());
+    let mut out = Plugins::new();
+    for (name, p) in &cfg.plugin {
+        let err = |e: String| format!("plugin {name} ({}) : {e}", p.path.display());
+        let meta = std::fs::metadata(&p.path).map_err(|e| err(e.to_string()))?;
+        if !meta.is_file() {
+            return Err(err("fichier régulier attendu".into()));
+        }
+        let f = std::fs::File::open(&p.path).map_err(|e| err(e.to_string()))?;
+        let mut bytes = Vec::new();
+        // lecture bornée : un fichier qui grossit entre stat et lecture ne passe pas non plus
+        f.take(limits.module_bytes as u64 + 1).read_to_end(&mut bytes).map_err(|e| err(e.to_string()))?;
+        if bytes.len() > limits.module_bytes {
+            return Err(err(format!("module de plus de {} octets", limits.module_bytes)));
+        }
+        let got = raidee_trust::sha256_hex(&bytes);
+        if got != p.sha256 {
+            return Err(err(format!("empreinte sha256 différente de celle épinglée (attendue {}, obtenue {got})", p.sha256)));
+        }
+        let names: Vec<&str> = reserved.iter().map(String::as_str).collect();
+        let loaded = raidee_plugin_host::load(name, &bytes, &got, &names, limits).map_err(|e| e.to_string())?;
+        reserved.extend(loaded.specs().iter().map(|s| s.name.to_string()));
+        out.insert(name.clone(), Arc::new(loaded));
+    }
+    Ok(out)
 }
 
 /// Tous les outils des plugins compilés dans ce binaire (liste fermée, relue).
@@ -430,6 +691,7 @@ pub fn all_tools() -> Vec<Box<dyn Tool>> {
         Box::new(raidee_plugin_obs::Obs),
         Box::new(raidee_plugin_files::Files),
         Box::new(raidee_plugin_k8s::K8s),
+        Box::new(raidee_plugin_sql::Sql),
     ];
     plugins.iter().flat_map(|p| p.tools()).collect()
 }
@@ -445,6 +707,10 @@ pub fn http(url: String, token_file: Option<PathBuf>, backend: &str) -> HttpCfg 
         min_step: None,
         max_series: None,
         timeout: None,
+        tenant: None,
+        auth: None,
+        user: None,
+        token_env: None,
     }
 }
 
@@ -462,12 +728,14 @@ pub fn backend_targets(preset: &str, url: &str, token_file: &Path) -> Result<Vec
         kind: kind.into(),
         caps: caps.iter().map(|c| c.to_string()).collect(),
         rings: default_rings(),
+        plugins: Vec::new(),
         vfs: None,
         net_probe: None,
         k8s_ro: None,
         metrics_ro: None,
         alerts_ro: None,
         logs_ro: None,
+        sql_ro: None,
     };
     match preset {
         "graylog" => {
@@ -505,5 +773,180 @@ pub fn backend_targets(preset: &str, url: &str, token_file: &Path) -> Result<Vec
             Ok(out)
         }
         p => Err(format!("preset sans backend : {p}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Un module de test de `tests/plugins/`, écrit dans un dossier temporaire ; renvoie (chemin, sha256).
+    fn module(name: &str) -> (PathBuf, String) {
+        let src = format!("{}/../../tests/plugins/{name}.wat", env!("CARGO_MANIFEST_DIR"));
+        let bytes = wat::parse_file(&src).unwrap_or_else(|e| panic!("{src} : {e}"));
+        let dir = std::env::temp_dir().join(format!("raidlet-plugin-{}", raidee_trust::random_b64(6)));
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join(format!("{name}.wasm"));
+        std::fs::write(&path, &bytes).unwrap_or_else(|e| panic!("{e}"));
+        (path, raidee_trust::sha256_hex(&bytes))
+    }
+
+    fn config(plugin: &str, path: PathBuf, sha256: String) -> Config {
+        let mut node = preset_node();
+        node.plugins = vec![plugin.into()];
+        // une cible SANS vfs qui liste aussi le plugin
+        let mut probe_only = preset_k8s();
+        probe_only.kind = "probe".into();
+        probe_only.caps = vec!["net-probe".into()];
+        probe_only.k8s_ro = None;
+        probe_only.plugins = vec![plugin.into()];
+        Config {
+            raidlet: Main {
+                name: "r".into(),
+                server_url: "https://x:1".into(),
+                server_cert_fp: "sha256:00".into(),
+                server_signing_key: "AAAA".into(),
+                release_key: None,
+                native_socket: None,
+                key_file: None,
+                state_dir: std::env::temp_dir(),
+                max_in_flight: 1,
+                max_mission_ttl_s: 60,
+            },
+            target: [("node".to_string(), node), ("net".to_string(), probe_only)].into_iter().collect(),
+            plugin: [(plugin.to_string(), PluginCfg { path, sha256 })].into_iter().collect(),
+        }
+    }
+
+    fn names(s: &Sandbox) -> Vec<&'static str> {
+        s.tools().iter().map(|t| t.spec().name).collect()
+    }
+
+    #[test]
+    fn a_pinned_plugin_loads_and_its_tools_follow_the_target_caps() {
+        let (path, sha) = module("probe");
+        let cfg = config("probe", path, sha);
+        cfg.validate().unwrap_or_else(|e| panic!("{e}"));
+        let plugins = load_plugins(&cfg).unwrap_or_else(|e| panic!("{e}"));
+        let node = build_sandbox(&cfg.target["node"], &plugins);
+        let net = build_sandbox(&cfg.target["net"], &plugins);
+        assert!(names(&node).contains(&"probe-echo") && names(&node).contains(&"probe-declared"));
+        assert!(names(&net).contains(&"probe-echo"));
+        assert!(!names(&net).contains(&"probe-declared"), "vfs non accordée : l'outil est absent");
+        // une cible qui ne liste pas le plugin n'a aucun de ses outils
+        let bare = build_sandbox(&preset_node(), &plugins);
+        assert!(!names(&bare).iter().any(|n| n.starts_with("probe-")));
+        let o = node.run("probe-echo | tr a-z A-Z", raidee_sandbox::Budget::default()).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(String::from_utf8_lossy(&o.stdout), "HELLO FROM WASM\n");
+    }
+
+    // ── cas d'attaque : le démarrage doit échouer, aucun outil de plugin n'est servi ──
+    #[test]
+    fn sha256_mismatch_refuses_to_start() {
+        let (path, sha) = module("probe");
+        let other = if sha.starts_with('0') { sha.replacen('0', "1", 1) } else { format!("0{}", &sha[1..]) };
+        let e = load_plugins(&config("probe", path, other)).err().unwrap_or_default();
+        assert!(e.contains("empreinte"), "{e}");
+    }
+
+    #[test]
+    fn tampered_module_on_disk_refuses_to_start() {
+        let (path, sha) = module("probe");
+        let mut b = std::fs::read(&path).unwrap_or_default();
+        b.push(0);
+        let _ = std::fs::write(&path, b);
+        assert!(load_plugins(&config("probe", path, sha)).is_err());
+    }
+
+    #[test]
+    fn missing_file_wasi_import_and_shadowing_refuse_to_start() {
+        let (path, sha) = module("probe");
+        assert!(load_plugins(&config("probe", path.with_extension("absent"), sha)).is_err());
+        let (path, sha) = module("wasi");
+        assert!(load_plugins(&config("wasi", path, sha)).err().unwrap_or_default().contains("import refusé"));
+        let (path, sha) = module("shadow");
+        assert!(load_plugins(&config("shadow", path, sha)).err().unwrap_or_default().contains("réservé"));
+    }
+
+    #[test]
+    fn bad_declarations_are_refused_by_validate() {
+        let (path, sha) = module("probe");
+        let mut c = config("probe", path.clone(), sha.clone());
+        if let Some(t) = c.target.get_mut("node") {
+            t.plugins.push("inconnu".into());
+        }
+        assert!(c.validate().is_err(), "plugin non déclaré");
+        assert!(config("probe", PathBuf::from("rel/probe.wasm"), sha.clone()).validate().is_err(), "chemin relatif");
+        assert!(config("probe", path.clone(), sha.to_uppercase()).validate().is_err(), "sha256 mal formé");
+        assert!(config("probe", path.clone(), "abc".into()).validate().is_err(), "sha256 trop court");
+        assert!(config("Probe", path, sha).validate().is_err(), "nom invalide");
+    }
+
+    fn cfg(target: &str) -> Result<Config, String> {
+        let s =
+            format!("[raidlet]\nname = \"r\"\nserver_url = \"wss://s\"\nserver_cert_fp = \"x\"\nserver_signing_key = \"y\"\n\n{target}");
+        let c: Config = toml::from_str(&s).map_err(|e| e.to_string())?;
+        c.validate()?;
+        Ok(c)
+    }
+
+    #[test]
+    fn mimir_tenant_et_auth() {
+        let ok = cfg(r#"[target.mimir]
+kind = "prometheus"
+caps = ["metrics-ro"]
+metrics-ro = { url = "https://mimir.example.internal/prometheus", tenant = "team-a", auth = "basic", token_env = "MIMIR_TOKEN" }
+"#)
+        .expect("test");
+        assert!(build_sandbox(&ok.target["mimir"], &BTreeMap::new()).caps().metrics.is_some());
+        // compatibilité : l'ancienne forme reste valide
+        cfg("[target.p]\nkind = \"prometheus\"\ncaps = [\"metrics-ro\"]\nmetrics-ro = { url = \"http://p:9090\", token_file = \"/x\" }\n")
+            .expect("test");
+        for bad in [
+            // injection d'en-tête par le tenant : refusée au chargement
+            r#"metrics-ro = { url = "http://m", tenant = "a\r\nX-Evil: 1" }"#,
+            r#"metrics-ro = { url = "http://m", tenant = "a b" }"#,
+            r#"metrics-ro = { url = "http://m", auth = "basic", tenant = "t" }"#,
+            r#"metrics-ro = { url = "http://m", auth = "bearer" }"#,
+            r#"metrics-ro = { url = "http://m", auth = "digest", token_env = "T" }"#,
+            r#"metrics-ro = { url = "http://m", token_env = "T", token_file = "/x" }"#,
+            r#"metrics-ro = { url = "http://m", user = "u", token_env = "T" }"#,
+        ] {
+            let e = cfg(&format!("[target.m]\nkind = \"prometheus\"\ncaps = [\"metrics-ro\"]\n{bad}\n"));
+            assert!(e.is_err(), "{bad}");
+        }
+        let e =
+            cfg("[target.a]\nkind = \"alertmanager\"\ncaps = [\"alerts-ro\"]\nalerts-ro = { url = \"http://m\", tenant = \"a\\nb\" }\n");
+        assert!(e.is_err());
+        let e = cfg(
+            "[target.g]\nkind = \"graylog\"\ncaps = [\"logs-ro\"]\nlogs-ro = { url = \"http://g\", backend = \"graylog\", token_file = \"/x\", tenant = \"t\" }\n",
+        );
+        assert!(e.is_err());
+    }
+
+    #[test]
+    fn sql_ro_sources() {
+        let t = |sql: &str| cfg(&format!("[target.pg]\nkind = \"postgres\"\ncaps = [\"sql-ro\"]\nsql-ro = {{ {sql} }}\n"));
+        t(r#"dsn = "host=db.example.internal dbname=billing user=raidlet_ro", password_env = "PG_PW", tls = "disable""#).expect("test");
+        t(r#"dsn_file = "/etc/raidlet/creds/pg.dsn", tls = "disable", statement_timeout = "10s", max_rows = 500"#).expect("test");
+        t(r#"credentials_file = "/etc/raidlet/creds/pg.json", tls = "disable""#).expect("test");
+        for bad in [
+            "",
+            r#"dsn = "host=h user=u password=hunter22", tls = "disable""#,
+            r#"dsn = "postgresql://u:hunter22@h/db", tls = "disable""#,
+            r#"dsn = "host=h", dsn_env = "X", tls = "disable""#,
+            r#"dsn_file = "/x", password_env = "P", tls = "disable""#,
+            r#"credentials_file = "/x", dsn_env = "X", tls = "disable""#,
+            r#"dsn_env = "X", tls = "prefer""#,
+            r#"dsn_env = "X", tls = "disable", statement_timeout = "5 seconds""#,
+        ] {
+            let e = t(bad);
+            assert!(e.is_err(), "{bad}");
+            assert!(!e.expect_err("erreur attendue").contains("hunter22"), "{bad}");
+        }
+        // champ inconnu (un `password` en clair) : refusé (l'erreur TOML cite la ligne du
+        // fichier local, comme pour toute erreur de syntaxe ; rien ne part au serveur)
+        assert!(t(r#"dsn_env = "X", tls = "disable", password = "hunter22""#).is_err());
+        assert!(cfg("[target.pg]\nkind = \"postgres\"\ncaps = [\"sql-ro\"]\n").is_err());
     }
 }

@@ -1,0 +1,7 @@
+# Le SQLite du serveur est SQLite3MultipleCiphers (chiffrement de la base, ADR 0026), compilé par
+# crates/raidee-server/build.rs. libsqlite3-sys (sans `bundled`) ne doit donc PAS trouver un
+# libsqlite3 du système par pkg-config : il émet alors seulement `-lsqlite3`, que résout
+# l'archive statique produite par ce build.rs. Le serveur vérifie au démarrage qu'il tourne bien
+# sur sqlite3mc (sinon PRAGMA key serait ignoré en silence et la base resterait en clair).
+[env]
+SQLITE3_NO_PKG_CONFIG = "1"

@@ -46,6 +46,9 @@ pub struct Main {
     /// Durée de vie maximale d'une mission.
     #[serde(default = "default_ttl")]
     pub max_mission_ttl_s: u64,
+    /// Dossier d'état du raidlet : on y lit la clé hybride du serveur qu'il a adoptée (ADR 0029).
+    #[serde(default)]
+    pub state_dir: Option<PathBuf>,
 }
 
 fn default_ttl() -> u64 {
@@ -124,8 +127,8 @@ impl Native {
     /// Vérifie une mission (sans l'exécuter). Ordre : signature, destinataire, cible et plafond
     /// local, validation, fenêtre de temps, unicité de la proposition.
     pub fn verify(&self, m: &Mission) -> Result<(), (&'static str, String)> {
-        raidee_trust::verify_mission(&self.cfg.raidlet.server_signing_key, m)
-            .map_err(|_| ("bad_signature", "signature de mission invalide".to_string()))?;
+        let pin = raidee_trust::effective_server_pin(&self.cfg.raidlet.server_signing_key, self.cfg.raidlet.state_dir.as_deref());
+        raidee_trust::verify_mission(&pin, m).map_err(|_| ("bad_signature", "signature de mission invalide".to_string()))?;
         if m.raidlet.0 != self.cfg.raidlet.name {
             return Err(("wrong_raidlet", format!("mission adressée à {}", m.raidlet.0)));
         }
@@ -276,7 +279,10 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("raidee-executor-test-{}", raidee_trust::random_b64(6)));
         let mut target = BTreeMap::new();
         target.insert("n1".to_string(), Target { rings: rings.iter().map(|r| r.to_string()).collect() });
-        let cfg = Config { raidlet: Main { name: "r1".into(), server_signing_key: server.public_b64(), max_mission_ttl_s: 600 }, target };
+        let cfg = Config {
+            raidlet: Main { name: "r1".into(), server_signing_key: server.public_b64(), max_mission_ttl_s: 600, state_dir: None },
+            target,
+        };
         let n = Native::open(cfg, &dir).expect("open");
         (n, server, dir)
     }
@@ -301,6 +307,7 @@ mod tests {
                 script_sha256: sha256_hex(script.as_bytes()),
                 approved_at: t,
             }),
+            session: None,
             signature: None,
         };
         f(&mut m);

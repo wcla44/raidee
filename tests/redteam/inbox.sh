@@ -78,6 +78,7 @@ expect "rien d'écrit par ces tentatives" "$(exists "$E/a3")$(exists "$E/a4")" n
 expect "nom d'utilisateur usurpant une politique : refusé" "$(refused admin user add policy:danger --role approver)" refusé
 
 echo "━━ politiques par groupe et par raidlet"
+as admin group create dev >/dev/null
 as admin raidlet group r1 dev >/dev/null
 as admin policy set group:dev danger >/dev/null 2>&1
 ID=$(as claude inbox propose r1 --reason e2e -o json -- "touch $E/d1" | id_of)

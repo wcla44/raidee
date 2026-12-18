@@ -15,7 +15,7 @@ directly, or behind a bastion with a protocol break.
 | **Target** | A system to diagnose: a node, a cluster, a database, a Redis. Identified by a unique name within its raidlet. |
 | **Capability** | An elementary, read-only access to the world, with its own policy: `vfs`, `journal`, `net-probe`, `http`, `metrics-ro`, `logs-ro`, `alerts-ro`, `sql-ro`, `redis-ro`, `k8s-ro`, `exec-diag`. Implemented in `raidee-caps`. **This is the security boundary.** |
 | **Tool** | A typed command (`logs`, `sockets`, `probe`, `k8s`, `sql`…) built *only* on capabilities. Declares a `ToolSpec`: bounded arguments, required capabilities, maximal effect (`read` or `probe`). |
-| **Plugin** | A set of tools from the same domain, compiled into the raidlet. |
+| **Plugin** | A set of tools from the same domain, compiled into the raidlet, or an **out-of-tree** WASM module declared in `raidlet.toml` (ADR 0024). |
 | **Sandbox** | wasmux: busybox and jq in WASM, with no network and no syscalls to the host. The target's `vfs` is mounted read-only inside it, and the tools are commands there. It is the "glue" that lets tools be composed (`logs … \| grep \| awk \| sort`). |
 | **Ring** | `sandbox`: WASM, automatic, safe by construction. `native`: arbitrary binary in the `diag` kernel profile, subject to approval. |
 | **Raidlet** | The process that serves one or more targets. It verifies and runs missions, audits, redacts, and produces snapshots and findings. |
@@ -71,7 +71,7 @@ raidee plugs into it in **both directions** ([ADR 0008](adr/0008-observabilite.m
 
 | Capability | Backends | Allowed endpoints | Never |
 |---|---|---|---|
-| `metrics-ro` | Prometheus, Thanos, Mimir, VictoriaMetrics (Prometheus API) | `query`, `query_range`, `series`, `labels`, `metadata`, `targets`, `rules` | `/api/v1/admin/*` (series deletion), `/-/reload`, `/-/quit` |
+| `metrics-ro` | Prometheus, Thanos, Mimir (tenant header `X-Scope-OrgID`, bearer or basic auth), VictoriaMetrics (Prometheus API) | `query`, `query_range`, `series`, `labels`, `metadata`, `targets`, `rules` | `/api/v1/admin/*` (series deletion), `/-/reload`, `/-/quit` |
 | `logs-ro` | Loki; OpenSearch / Elasticsearch | Loki: `query`, `query_range`, `labels`, `series`. OpenSearch: `_search`, `_count` on allowed index patterns | deletion, `_delete_by_query`, `flush`, scripts |
 | `alerts-ro` | Alertmanager; Grafana alerting | alerts, silences, status, via GET | **creating a silence**: it is a write, and it hides an outage |
 
@@ -108,6 +108,22 @@ The *labels → targets* routing is raidee's **topology**: `instance=node-a:9100
 `node-a`, `cluster=prod-1,namespace=payments` → `k8s-prod-1`, `job=postgres-billing` →
 `pg-billing`. Nothing is ever sent back to prod: no alert acknowledgement and no silence.
 
+### Databases: `sql-ro` (PostgreSQL)
+
+The `sql` tool (`sql query`, `activity`, `locks`, `tables`, `databases`, `settings`,
+`replication`) reads a PostgreSQL database through the `sql-ro` capability
+([ADR 0023](adr/0023-capacite-sql-ro.md)). Five independent layers keep it read-only: a
+`READ ONLY` transaction that is always rolled back; a single statement from a read family
+(extended protocol, lexer, execution as a subquery); bounded cost and output; a check of the
+database role at every connection, which refuses a role able to bypass `READ ONLY` (superuser,
+write grants, `pg_signal_backend`, `SECURITY DEFINER`, dblink…); and a destination fixed by the
+target's configuration.
+
+```sh
+sql locks
+sql query "SELECT state, count(*) FROM pg_stat_activity GROUP BY 1" --json | jq -c .
+```
+
 ## Layers and dependency rules
 
 ```
@@ -127,6 +143,7 @@ The *labels → targets* routing is raidee's **topology**: `instance=node-a:9100
 |---|---|---|
 | `raidee-proto` depends on no raidee crate | stable, shared protocol | `scripts/check-layering.sh` |
 | plugins depend only on `raidee-plugin-api` | a plugin acts on the world only through its capabilities (I6) | `check-layering.sh` + clippy `disallowed-methods` (`plugins/clippy.toml`) |
+| `raidee-plugin-host` depends neither on `raidee-caps`, nor on `raidee-trust`, nor on the sandbox; the server and the CLI do not depend on it | out-of-tree plugins receive their capabilities per mission, they cannot build any (I6) | `check-layering.sh` |
 | `raidee-server` and `raidee-mcp` depend neither on `raidee-caps`, nor on the sandbox, nor on the plugins | the server **executes nothing** (I2) | `check-layering.sh` |
 | only `raidee-caps` and `raidlet` perform I/O to the target | a single surface to review | review + `check-layering.sh` |
 | no relative-path dependency outside the repository | copies diverge | ADR 0005 |
@@ -143,8 +160,13 @@ Three levels, from most to least sensitive. Details in [plugins.md](plugins.md).
 3. **Guest programs** (WASM in the sandbox): busybox, jq, then analyzers. They touch nothing, so
    no security review is needed.
 
-*Later*: third-party or agent-generated plugins, as WASM components (WIT interfaces mirroring
-`raidee-plugin-api`). Invariant I6 then holds by construction, not by lint.
+**Out-of-tree plugins** ([ADR 0024](adr/0024-plugins-hors-arbre-wasm.md)): third-party tools,
+written in other repositories with the guest SDK (`crates/raidee-plugin-guest`), built as WASM core
+modules (no WASI) and declared in `raidlet.toml` with a pinned SHA-256. `raidee-plugin-host` loads
+them with wasmi and wraps each tool as an ordinary `Tool`. A module may import only the host's
+capability dispatcher (`raidee:v1`), so invariant I6 holds **by construction**: a call is served
+only for a capability the tool declared AND the target grants, then under that capability's
+policy. Fuel, memory, output and call budgets bound each call; each call gets a fresh instance.
 
 Per-system verb recipes (read or write) will feed the `ToolSpec`s of the k8s, sql and redis
 plugins.
@@ -175,18 +197,24 @@ crates/
   raidee-plugin-api   SDK: Tool, Plugin, capability handles
   raidee-caps         capabilities: THE security boundary
   raidee-sandbox      wasmux: shell glue + tools as commands
+  raidee-plugin-host  out-of-tree plugins: WASM modules (wasmi), I/O only through the CapSet
+  raidee-plugin-guest guest SDK for out-of-tree plugins (wasm32, own workspace)
   raidee-cli-kit      foundation of the three CLIs (options, colors, output, exit codes, completion)
   raidlet           `raidlet` binary (close to the targets, read-only)
-  raidee-server       the central server, library run by `raidee server` (executes nothing)
+  raidee-server       the central server, library run by `raidee server` (executes nothing);
+                     storage on SQLite (default; encrypted and replicated to S3, ADR 0026)
+                     or PostgreSQL (ADR 0022)
   raidee-cli          `raidee` binary: the CLI, and `raidee server` (ADR 0020)
   raidee-executor     `raidee-executor` binary (privileged executor of approved writes, root)
   raidee-mcp          MCP facade (to be merged into the server, /mcp)
-plugins/             sys, logs, net, obs — tools built on the SDK
-deploy/              systemd/, helm/raidlet/, compose/, bastion/ — templates embedded in the binaries
+plugins/             sys, logs, net, obs, files, k8s, sql — tools built on the SDK
+deploy/              systemd/, helm/raidlet/, compose/, bastion/ — templates embedded in the binaries;
+                     postgres/ — the server's PostgreSQL migrations (sql-migrate), embedded too
 brand/               logo, mark, raidlet pictogram
 docs/                architecture, cli, deploy, brand, protocol, config, security, ADRs
-examples/            example configurations
-scripts/             check-layering.sh
+examples/            example configurations; plugins/hello: an out-of-tree plugin
+tests/               redteam/ end-to-end attack suites; plugins/ WAT modules for the plugin host
+scripts/             check-layering.sh, pg-test.sh (storage tests on a throwaway PostgreSQL)
 spike/               native spike (systemd + Landlock) and its attack suite
 ```
 

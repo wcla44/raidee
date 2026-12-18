@@ -79,16 +79,37 @@ pub fn build_config_with(tok: &JoinToken, name: &str, presets: &[String], urls: 
             release_key: None,
         },
         target,
+        plugin: Default::default(),
     };
     cfg.validate()?;
     Ok(cfg)
+}
+
+/// Clé d'avant l'ADR 0029 (Ed25519 seule) : complétée d'une moitié ML-DSA-87 (même identité
+/// Ed25519 : le serveur reconnaît le raidlet et enregistre sa clé hybride). Fichier non
+/// inscriptible : on continue en Ed25519 seule, en le disant.
+pub fn upgrade_key(k: Keypair, path: &Path) -> Keypair {
+    let Some(up) = k.upgraded() else { return k };
+    // la version hybride ne sert QUE si elle est écrite : sinon le serveur l'enregistrerait et la
+    // refuserait au redémarrage suivant (autre moitié ML-DSA)
+    match raidee_trust::write_secret_atomic(path, &up.secret_b64()) {
+        Ok(()) => {
+            eprintln!("raidlet : clé complétée en hybride Ed25519 + ML-DSA-87 (ADR 0029)");
+            up
+        }
+        Err(e) => {
+            eprintln!("⚠ raidlet : clé Ed25519 seule, non mise à niveau ({e})");
+            k
+        }
+    }
 }
 
 /// Charge la clé du raidlet, ou la crée (0600).
 pub fn load_or_create_key(state: &Path) -> Result<Keypair, String> {
     let p = state.join("raidlet.key");
     if let Ok(s) = std::fs::read_to_string(&p) {
-        return Keypair::from_b64(&s).map_err(|e| format!("{} : {e}", p.display()));
+        let k = Keypair::from_b64(&s).map_err(|e| format!("{} : {e}", p.display()))?;
+        return Ok(upgrade_key(k, &p));
     }
     let k = Keypair::generate();
     std::fs::create_dir_all(state).map_err(|e| format!("{} : {e}", state.display()))?;
@@ -138,7 +159,7 @@ pub fn install(o: InstallOpts) -> Result<(), String> {
     let key = load_or_create_key(&cfg.raidlet.state_dir)?;
     eprintln!("✓ configuration écrite : {}", o.config.display());
     match enroll(&cfg, &key, &tok.secret)? {
-        Outcome::Accepted => eprintln!("✓ enrôlé auprès de {} sous le nom « {name} »", tok.url),
+        Outcome::Accepted(_) => eprintln!("✓ enrôlé auprès de {} sous le nom « {name} »", tok.url),
         Outcome::Refused(code, _) if code == "pending_approval" => {
             eprintln!("◷ enrôlement en attente d'approbation : raidee raidlet approve {name}")
         }

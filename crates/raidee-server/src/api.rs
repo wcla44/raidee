@@ -167,6 +167,14 @@ pub(crate) async fn dispatch(
     }
     let raidlet = raidlet.to_string();
     let timeout_s = limits.timeout_s;
+    // la mission est liée à la connexion en cours (protocole ≥ 2) : rejouée sur une autre
+    // connexion, elle est refusée par le raidlet (ADR 0027). Un raidlet v1 ne connaît pas ce champ
+    // (il casserait la signature) : il ne le reçoit pas, et garde la protection d'avant.
+    let (sid, session, protocol) = {
+        let conns = app.conns();
+        let c = conns.get(&raidlet).ok_or_else(|| ApiError(StatusCode::BAD_GATEWAY, "unreachable", "raidlet déconnecté".into()))?;
+        (c.session, (c.hello.protocol >= 2).then(|| c.challenge.clone()), c.hello.protocol)
+    };
     let issued = now();
     let ttl = (u64::from(timeout_s) + 60).min(app.cfg.server.max_mission_ttl_s);
     let ring_s = if ring == Ring::Native { "native" } else { "sandbox" };
@@ -182,9 +190,15 @@ pub(crate) async fn dispatch(
         nonce: random_b64(18),
         on_behalf_of: by.to_string(),
         approval: approval.clone(),
+        session,
         signature: None,
     };
-    sign_mission(&app.key, &mut m);
+    // un raidlet d'avant l'ADR 0029 ne lit pas la signature hybride : moitié Ed25519 seule
+    if protocol >= 3 {
+        sign_mission(&app.key, &mut m);
+    } else {
+        raidee_trust::sign_mission_classic(&app.key, &mut m);
+    }
     app.store.audit(
         by,
         "mission.sent",
@@ -199,6 +213,10 @@ pub(crate) async fn dispatch(
     {
         let mut conns = app.conns();
         let c = conns.get_mut(&raidlet).ok_or_else(|| ApiError(StatusCode::BAD_GATEWAY, "unreachable", "raidlet déconnecté".into()))?;
+        // reconnecté entre-temps : la mission est liée à l'ancienne session, elle serait refusée
+        if c.session != sid {
+            return Err(ApiError(StatusCode::BAD_GATEWAY, "unreachable", "raidlet reconnecté pendant l'envoi, réessayez".into()));
+        }
         c.pending.insert(m.id.clone(), tx);
         if c.tx.send(ToRaidlet::Mission(Box::new(m.clone()))).is_err() {
             return Err(ApiError(StatusCode::BAD_GATEWAY, "unreachable", "raidlet déconnecté".into()));
@@ -276,6 +294,9 @@ pub struct JoinReq {
     /// Approuver automatiquement.
     #[serde(default)]
     pub auto_approve: bool,
+    /// Groupe d'arrivée (doit exister) ; absent : placement déclaré, sinon `default`.
+    #[serde(default)]
+    pub group: Option<String>,
 }
 
 /// Crée un jeton d'enrôlement (partagé avec l'admin locale).
@@ -283,12 +304,31 @@ pub fn make_join_token(app: &Shared, by: &str, req: &JoinReq) -> Result<String, 
     if req.name.is_empty() || req.name.len() > 64 || !req.name.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)) {
         return Err(ApiError(StatusCode::BAD_REQUEST, "bad_request", "nom invalide".into()));
     }
+    if let Some(g) = &req.group {
+        if !crate::store::valid_name(g) || !app.store.group_exists(g)? {
+            return Err(ApiError(StatusCode::BAD_REQUEST, "bad_request", format!("groupe inconnu : {g} (raidee group create {g})")));
+        }
+        // le placement déclaré l'emporterait sur le jeton : refus dès maintenant plutôt qu'à l'enrôlement
+        let placed = app.store.raidlet_group(&req.name)?;
+        if placed != "default" && &placed != g {
+            return Err(ApiError(
+                StatusCode::CONFLICT,
+                "conflict",
+                format!("l'inventaire place {} dans « {placed} », pas dans « {g} »", req.name),
+            ));
+        }
+    }
     let ttl = req.ttl_s.unwrap_or(3600).clamp(60, 7 * 86400);
-    let (secret, exp) = app.store.join_create(&req.name, ttl, req.auto_approve, by)?;
-    app.store.audit(by, "join_token.created", serde_json::json!({"name": req.name, "ttl_s": ttl, "auto_approve": req.auto_approve}))?;
+    let (secret, exp) = app.store.join_create(&req.name, ttl, req.auto_approve, req.group.as_deref(), by)?;
+    app.store.audit(
+        by,
+        "join_token.created",
+        serde_json::json!({"name": req.name, "ttl_s": ttl, "auto_approve": req.auto_approve, "group": req.group}),
+    )?;
     Ok(JoinToken {
         v: 1,
-        url: app.cfg.server.url.clone(),
+        // les raidlets joignent l'écoute TLS épinglée, pas forcément l'URL publique (proxy)
+        url: app.cfg.server.raidlet_url.clone().unwrap_or_else(|| app.cfg.server.url.clone()),
         fp: app.fingerprint.clone(),
         sk: app.key.public_b64(),
         name: req.name.clone(),
@@ -318,7 +358,9 @@ pub async fn raidlets(State(app): State<Shared>, h: HeaderMap) -> Result<Json<se
             .zip(modes)
             .map(|(r, (apply, apply_from))| {
                 let c = conns.get(&r.name);
-                serde_json::json!({"name": r.name, "status": r.status, "group": r.group, "apply": apply, "apply_from": apply_from, "connected": c.is_some(), "last_seen": r.last_seen,
+                serde_json::json!({"name": r.name, "status": r.status, "group": r.group,
+                    // type de clé (jamais la clé) : suivre la migration hybride (ADR 0029)
+                    "key": if raidee_trust::is_hybrid_public(&r.pubkey) { "hybrid" } else { "ed25519" }, "apply": apply, "apply_from": apply_from, "connected": c.is_some(), "last_seen": r.last_seen,
                     "version": c.map(|c| c.hello.version.clone()),
                     "targets": c.map(|c| c.hello.targets.iter().map(|t| t.id.0.clone()).collect::<Vec<_>>()).unwrap_or_default(),
                     "degraded": c.map(|c| c.hello.degraded.clone()).unwrap_or_default()})
@@ -397,6 +439,12 @@ const FEED_KINDS: &[&str] = &[
     "proposal.failed",
     "release.published",
     "policy.set",
+    "group.created",
+    "group.updated",
+    "group.deleted",
+    "raidlet.group",
+    "raidlet.enrolled",
+    "inventory.applied",
 ];
 
 /// Longueur maximale d'un script dans le fil (comme le flux en direct).
@@ -649,6 +697,11 @@ pub async fn policy_set(State(app): State<Shared>, h: HeaderMap, Json(req): Json
                 .ok_or_else(|| ApiError(StatusCode::BAD_REQUEST, "bad_request", "apply : off, human ou danger".into()))?,
         ),
     };
+    if let (Some(("group", g)), Some(_)) = (req.scope.split_once(':'), mode) {
+        if !app.store.group_exists(g)? {
+            return Err(ApiError(StatusCode::NOT_FOUND, "not_found", format!("groupe inconnu : {g} (raidee group create {g})")));
+        }
+    }
     app.store.policy_set(&req.scope, mode, &p.name)?;
     app.store.audit(&p.name, "policy.set", serde_json::json!({"scope": req.scope, "apply": req.apply}))?;
     app.emit("policy.set", serde_json::json!({"scope": req.scope, "apply": req.apply, "by": p.name}));
@@ -674,9 +727,170 @@ pub async fn raidlet_group(
     if !crate::store::valid_name(&req.group) {
         return Err(ApiError(StatusCode::BAD_REQUEST, "bad_request", "groupe : 1 à 64 caractères [A-Za-z0-9._-]".into()));
     }
-    if !app.store.raidlet_group_set(&name, &req.group)? {
-        return Err(ApiError(StatusCode::NOT_FOUND, "not_found", format!("raidlet inconnu : {name}")));
+    if !crate::store::valid_name(&name) {
+        return Err(ApiError(StatusCode::BAD_REQUEST, "bad_request", "nom de raidlet invalide".into()));
     }
-    app.store.audit(&p.name, "raidlet.group", serde_json::json!({"name": name, "group": req.group}))?;
-    Ok(Json(serde_json::json!({"name": name, "group": req.group})))
+    // un raidlet pas encore enrôlé peut être placé d'avance : il atterrira là à son enrôlement
+    let from = app.store.raidlet_group(&name)?;
+    if !app.store.raidlet_group_set(&name, &req.group, &p.name)? {
+        return Err(ApiError(StatusCode::NOT_FOUND, "not_found", format!("groupe inconnu : {} (raidee group create)", req.group)));
+    }
+    let enrolled = app.store.raidlet(&name)?.is_some();
+    app.store.audit(&p.name, "raidlet.group", serde_json::json!({"name": name, "from": from, "group": req.group, "enrolled": enrolled}))?;
+    app.emit("raidlet.group", serde_json::json!({"raidlet": name, "from": from, "group": req.group, "by": p.name}));
+    Ok(Json(serde_json::json!({"name": name, "group": req.group, "enrolled": enrolled})))
+}
+
+/// Une description de groupe : courte, sans caractères de contrôle (affichée telle quelle).
+fn check_description(d: &str) -> Result<(), ApiError> {
+    if d.chars().count() > 200 || d.chars().any(char::is_control) {
+        return Err(ApiError(StatusCode::BAD_REQUEST, "bad_request", "description : 200 caractères au plus, sans contrôle".into()));
+    }
+    Ok(())
+}
+
+/// `GET /api/v1/groups` : groupes, politique explicite et effective, membres.
+pub async fn groups(State(app): State<Shared>, h: HeaderMap) -> Result<Json<serde_json::Value>, ApiError> {
+    let p = auth(&app, &h)?;
+    need(&app, &p, "groups", Role::Viewer)?;
+    let list: Vec<serde_json::Value> = app
+        .store
+        .groups()?
+        .into_iter()
+        .map(|g| {
+            // une valeur illisible vaut `off` (comme `apply_mode`)
+            let effective = match &g.apply {
+                None => "human",
+                Some(m) => crate::store::ApplyMode::parse(m).map(|m| m.as_str()).unwrap_or("off"),
+            };
+            serde_json::json!({"name": g.name, "description": g.description, "apply": g.apply, "effective": effective,
+                "members": g.members, "created_by": g.created_by, "created": g.created})
+        })
+        .collect();
+    Ok(Json(serde_json::json!({"default": "human", "groups": list})))
+}
+
+/// Corps de `POST /api/v1/groups`.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GroupCreateReq {
+    /// Nom.
+    pub name: String,
+    /// Description.
+    #[serde(default)]
+    pub description: String,
+    /// Politique initiale (`off`, `human`, `danger`) ; absente : défaut.
+    #[serde(default)]
+    pub apply: Option<String>,
+}
+
+/// `POST /api/v1/groups` (admin)
+pub async fn group_create(
+    State(app): State<Shared>,
+    h: HeaderMap,
+    Json(req): Json<GroupCreateReq>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let p = auth(&app, &h)?;
+    need(&app, &p, "group_create", Role::Admin)?;
+    if !crate::store::valid_name(&req.name) {
+        return Err(ApiError(StatusCode::BAD_REQUEST, "bad_request", "groupe : 1 à 64 caractères [A-Za-z0-9._-]".into()));
+    }
+    check_description(&req.description)?;
+    let mode = match req.apply.as_deref() {
+        None => None,
+        Some(m) => Some(
+            crate::store::ApplyMode::parse(m)
+                .ok_or_else(|| ApiError(StatusCode::BAD_REQUEST, "bad_request", "apply : off, human ou danger".into()))?,
+        ),
+    };
+    if !app.store.group_create(&req.name, &req.description, &p.name)? {
+        return Err(ApiError(StatusCode::CONFLICT, "conflict", format!("le groupe {} existe déjà", req.name)));
+    }
+    if mode.is_some() {
+        app.store.policy_set(&format!("group:{}", req.name), mode, &p.name)?;
+    }
+    app.store.audit(&p.name, "group.created", serde_json::json!({"name": req.name, "description": req.description, "apply": req.apply}))?;
+    app.emit("group.created", serde_json::json!({"name": req.name, "apply": req.apply, "by": p.name}));
+    Ok(Json(serde_json::json!({"name": req.name, "description": req.description, "apply": req.apply})))
+}
+
+/// Corps de `PUT /api/v1/groups/{name}`.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GroupUpdateReq {
+    /// Nouvelle description.
+    pub description: String,
+}
+
+/// `PUT /api/v1/groups/{name}` (admin) : la description. La politique passe par `/policies`.
+pub async fn group_update(
+    State(app): State<Shared>,
+    h: HeaderMap,
+    Path(name): Path<String>,
+    Json(req): Json<GroupUpdateReq>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let p = auth(&app, &h)?;
+    need(&app, &p, "group_update", Role::Admin)?;
+    check_description(&req.description)?;
+    if !app.store.group_describe(&name, &req.description)? {
+        return Err(ApiError(StatusCode::NOT_FOUND, "not_found", format!("groupe inconnu : {name}")));
+    }
+    app.store.audit(&p.name, "group.updated", serde_json::json!({"name": name, "description": req.description}))?;
+    app.emit("group.updated", serde_json::json!({"name": name, "by": p.name}));
+    Ok(Json(serde_json::json!({"name": name, "description": req.description})))
+}
+
+/// `DELETE /api/v1/groups/{name}` (admin) : un groupe vide, jamais `default`.
+pub async fn group_delete(State(app): State<Shared>, h: HeaderMap, Path(name): Path<String>) -> Result<Json<serde_json::Value>, ApiError> {
+    let p = auth(&app, &h)?;
+    need(&app, &p, "group_delete", Role::Admin)?;
+    use crate::store::GroupDelete as D;
+    match app.store.group_delete(&name)? {
+        D::Deleted => {}
+        D::NotFound => return Err(ApiError(StatusCode::NOT_FOUND, "not_found", format!("groupe inconnu : {name}"))),
+        D::Protected => return Err(ApiError(StatusCode::BAD_REQUEST, "bad_request", "le groupe default ne se supprime pas".into())),
+        D::NotEmpty(n) => {
+            return Err(ApiError(StatusCode::CONFLICT, "conflict", format!("{name} a encore {n} membre(s) : les déplacer d'abord")));
+        }
+    }
+    app.store.audit(&p.name, "group.deleted", serde_json::json!({"name": name}))?;
+    app.emit("group.deleted", serde_json::json!({"name": name, "by": p.name}));
+    Ok(Json(serde_json::json!({"name": name, "deleted": true})))
+}
+
+/// `GET /api/v1/inventory` : l'état actuel sous forme d'inventaire (ADR 0021).
+pub async fn inventory_get(State(app): State<Shared>, h: HeaderMap) -> Result<Json<crate::inventory::Inventory>, ApiError> {
+    let p = auth(&app, &h)?;
+    need(&app, &p, "inventory", Role::Viewer)?;
+    let inv = app.store.inventory_export()?;
+    Ok(Json(inv))
+}
+
+/// Paramètres de `POST /api/v1/inventory`.
+#[derive(Debug, Deserialize)]
+pub struct InventoryQ {
+    /// Simuler seulement.
+    #[serde(default)]
+    pub dry_run: bool,
+    /// Le fichier décrit tout : retirer ce qu'il ne déclare pas.
+    #[serde(default)]
+    pub prune: bool,
+}
+
+/// `POST /api/v1/inventory` (admin) : applique un inventaire, tout ou rien. Même pouvoir que
+/// `PUT /policies` et `PUT /raidlets/{r}/group`, donc même rôle.
+pub async fn inventory_apply(
+    State(app): State<Shared>,
+    h: HeaderMap,
+    Query(q): Query<InventoryQ>,
+    Json(inv): Json<crate::inventory::Inventory>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let p = auth(&app, &h)?;
+    need(&app, &p, "inventory_apply", Role::Admin)?;
+    let changes =
+        app.store.inventory_apply(&inv, q.prune, q.dry_run, &p.name).map_err(|m| ApiError(StatusCode::BAD_REQUEST, "bad_request", m))?;
+    if !q.dry_run && !changes.is_empty() {
+        app.emit("inventory.applied", serde_json::json!({"changes": changes.len(), "prune": q.prune, "by": p.name}));
+    }
+    Ok(Json(serde_json::json!({"dry_run": q.dry_run, "prune": q.prune, "changes": changes})))
 }

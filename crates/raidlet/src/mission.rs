@@ -1,6 +1,6 @@
 //! Vérification et exécution des missions (I4, I5, I7, I8).
 
-use crate::config::{Config, TargetCfg, build_sandbox};
+use crate::config::{Config, Plugins, TargetCfg, build_sandbox};
 use crate::redact::redact;
 use raidee_proto::{FromRaidlet, Mission, MissionResult, RaidletId, Ring};
 use raidee_sandbox::{Budget, Sandbox};
@@ -33,7 +33,9 @@ pub struct Target {
 /// Tout ce qu'il faut pour traiter des missions.
 pub struct Executor {
     name: String,
-    server_key: String,
+    /// Épingle de la clé du serveur ; devient hybride quand le serveur l'annonce (ADR 0029).
+    server_key: std::sync::RwLock<String>,
+    state_dir: PathBuf,
     max_ttl: u64,
     key: Keypair,
     targets: BTreeMap<String, Target>,
@@ -89,12 +91,16 @@ impl Audit {
 }
 
 impl Executor {
-    /// Prépare les cibles et lance l'auto-test.
-    pub fn new(cfg: &Config, key: Keypair) -> Executor {
-        let targets = cfg.target.iter().map(|(n, t)| (n.clone(), Target { cfg: t.clone(), sandbox: build_sandbox(t) })).collect();
+    /// Prépare les cibles (avec les plugins hors arbre déjà chargés) et lance l'auto-test.
+    pub fn new(cfg: &Config, key: Keypair, plugins: &Plugins) -> Executor {
+        let targets = cfg.target.iter().map(|(n, t)| (n.clone(), Target { cfg: t.clone(), sandbox: build_sandbox(t, plugins) })).collect();
         let mut e = Executor {
             name: cfg.raidlet.name.clone(),
-            server_key: cfg.raidlet.server_signing_key.clone(),
+            server_key: std::sync::RwLock::new(raidee_trust::effective_server_pin(
+                &cfg.raidlet.server_signing_key,
+                Some(&cfg.raidlet.state_dir),
+            )),
+            state_dir: cfg.raidlet.state_dir.clone(),
             max_ttl: cfg.raidlet.max_mission_ttl_s,
             native_socket: cfg.raidlet.native_socket.clone(),
             key,
@@ -149,13 +155,32 @@ impl Executor {
                     }
                 }
             }
+            // sql-ro (ADR 0023) : le compte est vérifié dès le démarrage, pour que la cible soit
+            // signalée dégradée tout de suite ; la capacité le revérifie à chaque connexion et
+            // refuse toute requête tant que le compte est trop privilégié (fail-closed).
+            if t.cfg.caps.iter().any(|c| c == "sql-ro") {
+                match &t.sandbox.caps().sql {
+                    None => warn.push(format!("{name} : sql-ro indisponible (configuration ou AC illisible)")),
+                    Some(s) => {
+                        if let Err(e) = s.check() {
+                            warn.push(format!("{name} : sql-ro refusé : {e}"));
+                        }
+                    }
+                }
+            }
         }
         (crit, warn)
     }
 
-    fn check(&self, m: &Mission) -> Result<&Target, (String, String)> {
+    fn check(&self, m: &Mission, session: &str) -> Result<&Target, (String, String)> {
         let err = |c: &str, msg: String| (c.to_string(), msg);
-        verify_mission(&self.server_key, m).map_err(|_| err("bad_signature", "signature de mission invalide".into()))?;
+        let pin = self.server_key.read().map_err(|_| err("internal", "verrou".into()))?.clone();
+        verify_mission(&pin, m).map_err(|_| err("bad_signature", "signature de mission invalide".into()))?;
+        // liée à CETTE connexion (ADR 0027) : une mission captée ne peut être rejouée ni après une
+        // reconnexion ni après un redémarrage (le cache des nonces, en mémoire, serait vide)
+        if session.is_empty() || m.session.as_deref() != Some(session) {
+            return Err(err("wrong_session", "mission d'une autre session (rejeu ?)".into()));
+        }
         if m.raidlet.0 != self.name {
             return Err(err("wrong_raidlet", format!("mission adressée à {}", m.raidlet.0)));
         }
@@ -183,9 +208,25 @@ impl Executor {
         Ok(t)
     }
 
-    /// Traite une mission : vérifier, exécuter, caviarder, auditer, signer.
-    pub fn handle(&self, m: Mission) -> FromRaidlet {
-        let t = match self.check(&m) {
+    /// Annonce de la clé hybride du serveur (ADR 0029) : adoptée si elle prolonge l'épingle
+    /// actuelle (même identité Ed25519, preuve des deux moitiés liée à ce raidlet et à cette
+    /// session), puis gardée dans le dossier d'état. Erreur : la connexion est coupée.
+    pub fn adopt_server_key(&self, key: &str, proof: &str, session: &str) -> Result<bool, String> {
+        let mut pin = self.server_key.write().map_err(|_| "verrou".to_string())?;
+        raidee_trust::verify_server_key(&pin, key, &self.name, session, proof)
+            .map_err(|_| "clé de serveur annoncée refusée (autre identité, ou preuve invalide)".to_string())?;
+        if pin.trim() == key.trim() {
+            return Ok(false);
+        }
+        raidee_trust::write_secret_atomic(&self.state_dir.join(raidee_trust::SERVER_KEY_PIN_FILE), key)?;
+        *pin = key.trim().to_string();
+        Ok(true)
+    }
+
+    /// Traite une mission reçue sur la session `session` (nonce du défi d'authentification de la
+    /// connexion) : vérifier, exécuter, caviarder, auditer, signer.
+    pub fn handle(&self, m: Mission, session: &str) -> FromRaidlet {
+        let t = match self.check(&m, session) {
             Ok(t) => t,
             Err((code, message)) => {
                 self.audit_append(serde_json::json!({"ts": now(), "event": "mission.refused", "mission": m.id, "code": code, "on_behalf_of": m.on_behalf_of}));
@@ -198,6 +239,8 @@ impl Executor {
             ..Budget::default()
         };
         let start = Instant::now();
+        // appels d'outils de plugins hors arbre faits pendant la mission (ADR 0024), pour l'audit
+        let mut plugin_calls = raidee_plugin_host::Captured::default();
         let (exit, out, err, truncated) = if m.ring == Ring::Native {
             match self.forward_native(&m) {
                 Ok(x) => x,
@@ -207,7 +250,9 @@ impl Executor {
                 }
             }
         } else {
-            match t.sandbox.run(&m.script, budget) {
+            let (r, calls) = raidee_plugin_host::capture_calls(|| t.sandbox.run(&m.script, budget));
+            plugin_calls = calls;
+            match r {
                 Ok(o) => (o.exit, o.stdout, o.stderr, o.truncated),
                 Err(e) => (125, Vec::new(), e.into_bytes(), false),
             }
@@ -215,13 +260,19 @@ impl Executor {
         let duration_ms = start.elapsed().as_millis() as u64;
         let (stdout, r1) = redact(&String::from_utf8_lossy(&out));
         let (stderr, r2) = redact(&String::from_utf8_lossy(&err));
-        let audit_hash = self.audit_append(serde_json::json!({
+        let mut entry = serde_json::json!({
             "ts": now(), "event": "mission.done", "mission": m.id, "target": m.target.0,
             "on_behalf_of": m.on_behalf_of, "script": m.script, "exit": exit, "ring": if m.ring == Ring::Native { "native" } else { "sandbox" },
             "proposal": m.approval.as_ref().map(|a| a.proposal.clone()), "approved_by": m.approval.as_ref().map(|a| a.approved_by.clone()), "duration_ms": duration_ms,
             "stdout_sha256": sha256_hex(stdout.as_bytes()), "stderr_sha256": sha256_hex(stderr.as_bytes()),
             "redactions": r1 + r2,
-        }));
+        });
+        if !plugin_calls.calls.is_empty() {
+            // plugin, version, sha256, outil, issue, appels de capacités et refus
+            entry["plugin_calls"] = serde_json::to_value(&plugin_calls.calls).unwrap_or_default();
+            entry["plugin_calls_dropped"] = plugin_calls.dropped.into();
+        }
+        let audit_hash = self.audit_append(entry);
         let mut r = MissionResult {
             id: m.id,
             raidlet: RaidletId(self.name.clone()),
@@ -284,6 +335,16 @@ mod tests {
     /// `native` : chemin de la socket de l'exécuteur privilégié ; active l'anneau native sur srv1.
     fn setup_with(native: Option<std::path::PathBuf>) -> (Executor, Keypair) {
         let server = Keypair::generate();
+        let e = setup_full(&server, native).0;
+        (e, server)
+    }
+
+    /// Un raidlet neuf (cache des nonces vide, comme après un redémarrage) qui fait confiance à `server`.
+    fn setup_with_key(server: &Keypair) -> (Executor, ()) {
+        setup_full(server, None)
+    }
+
+    fn setup_full(server: &Keypair, native: Option<std::path::PathBuf>) -> (Executor, ()) {
         let dir = std::env::temp_dir().join(format!("raidlet-test-{}", raidee_trust::random_b64(6)));
         let _ = std::fs::create_dir_all(&dir);
         let cfg = Config {
@@ -308,9 +369,12 @@ mod tests {
             })]
             .into_iter()
             .collect(),
+            plugin: Default::default(),
         };
-        (Executor::new(&cfg, Keypair::generate()), server)
+        (Executor::new(&cfg, Keypair::generate(), &Default::default()), ())
     }
+
+    const SESSION: &str = "session-de-test";
 
     fn mission(server: &Keypair, f: impl FnOnce(&mut Mission)) -> Mission {
         let n = now();
@@ -326,6 +390,7 @@ mod tests {
             nonce: raidee_trust::random_b64(12),
             on_behalf_of: "test".into(),
             approval: None,
+            session: Some(SESSION.into()),
             signature: None,
         };
         f(&mut m);
@@ -344,7 +409,7 @@ mod tests {
     #[test]
     fn valid_mission_runs_and_result_is_signed() {
         let (e, s) = setup();
-        match e.handle(mission(&s, |_| {})) {
+        match e.handle(mission(&s, |_| {}), SESSION) {
             FromRaidlet::Result(r) => {
                 assert_eq!((r.exit, r.stdout.trim()), (0, "ok"));
                 assert!(r.signature.is_some() && !r.audit_hash.is_empty());
@@ -357,8 +422,55 @@ mod tests {
     fn replay_is_refused() {
         let (e, s) = setup();
         let m = mission(&s, |_| {});
-        assert_eq!(code(e.handle(m.clone())), "exit=0");
-        assert_eq!(code(e.handle(m)), "replayed");
+        assert_eq!(code(e.handle(m.clone(), SESSION)), "exit=0");
+        assert_eq!(code(e.handle(m, SESSION)), "replayed");
+    }
+
+    #[test]
+    fn a_mission_is_only_valid_on_its_own_session() {
+        // ADR 0027 : le cache des nonces est en mémoire ; sans ce lien, une mission captée
+        // pourrait être rejouée après un redémarrage du raidlet, tant qu'elle n'a pas expiré
+        let (e, s) = setup();
+        let m = mission(&s, |_| {});
+        assert_eq!(code(e.handle(m.clone(), "une-autre-session")), "wrong_session", "rejouée sur une autre connexion");
+        let (fresh, _) = setup_with_key(&s);
+        assert_eq!(code(fresh.handle(m.clone(), "session-apres-redemarrage")), "wrong_session", "rejouée après redémarrage");
+        assert_eq!(code(e.handle(mission(&s, |m| m.session = None), SESSION)), "wrong_session", "mission sans session");
+        assert_eq!(code(e.handle(mission(&s, |_| {}), "")), "wrong_session", "session vide");
+        // la session est couverte par la signature : la changer casse la signature
+        let mut forged = mission(&s, |_| {});
+        forged.session = Some("une-autre-session".into());
+        assert_eq!(code(e.handle(forged, "une-autre-session")), "bad_signature");
+        assert_eq!(code(e.handle(m, SESSION)), "exit=0", "sur sa propre session : exécutée");
+    }
+
+    #[test]
+    fn the_hybrid_server_key_is_adopted_once_and_then_required() {
+        // raidlet d'avant l'ADR 0029 : n'épingle que la moitié Ed25519 du serveur
+        // base64 de 32 octets 0x05 : une clé Ed25519 seule, au format historique
+        let legacy = Keypair::from_b64("BQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQU=").expect("h");
+        let (e, _) = setup_full(&legacy, None);
+        let hybrid = legacy.upgraded().expect("h");
+        // transition : la moitié Ed25519 d'une mission hybride suffit tant que rien n'est adopté
+        assert_eq!(code(e.handle(mission(&hybrid, |_| {}), SESSION)), "exit=0");
+        // attaque : clé hybride d'une autre identité → refus, l'épingle ne bouge pas
+        let evil = Keypair::generate();
+        assert!(e.adopt_server_key(&evil.public_b64(), &raidee_trust::sign_server_key(&evil, "srv1", SESSION), SESSION).is_err());
+        // attaque : preuve d'une autre session → refus
+        assert!(e.adopt_server_key(&hybrid.public_b64(), &raidee_trust::sign_server_key(&hybrid, "srv1", "autre"), SESSION).is_err());
+        // l'annonce légitime est adoptée, et gardée sur disque
+        assert_eq!(e.adopt_server_key(&hybrid.public_b64(), &raidee_trust::sign_server_key(&hybrid, "srv1", SESSION), SESSION), Ok(true));
+        assert_eq!(e.adopt_server_key(&hybrid.public_b64(), &raidee_trust::sign_server_key(&hybrid, "srv1", SESSION), SESSION), Ok(false));
+        // désormais : une mission signée en Ed25519 seul (rétrogradation) est refusée…
+        assert_eq!(code(e.handle(mission(&legacy, |_| {}), SESSION)), "bad_signature");
+        // … la mission hybride passe
+        assert_eq!(code(e.handle(mission(&hybrid, |_| {}), SESSION)), "exit=0");
+        // et après un redémarrage (nouvel exécuteur, même dossier d'état) l'épingle hybride tient
+        let pin = std::fs::read_to_string(e.state_dir.join(raidee_trust::SERVER_KEY_PIN_FILE)).expect("épingle");
+        assert_eq!(pin.trim(), hybrid.public_b64());
+        assert_eq!(raidee_trust::effective_server_pin(&legacy.public_b64(), Some(&e.state_dir)), hybrid.public_b64());
+        // une configuration qui épingle une AUTRE clé (ré-enrôlement) l'emporte sur le fichier
+        assert_eq!(raidee_trust::effective_server_pin(&evil.public_b64(), Some(&e.state_dir)), evil.public_b64());
     }
 
     #[test]
@@ -366,23 +478,23 @@ mod tests {
         let (e, s) = setup();
         let mut m = mission(&s, |_| {});
         m.script = "cat /etc/hostname".into();
-        assert_eq!(code(e.handle(m)), "bad_signature");
+        assert_eq!(code(e.handle(m, SESSION)), "bad_signature");
     }
 
     #[test]
     fn mission_signed_by_another_key_is_refused() {
         let (e, _) = setup();
-        assert_eq!(code(e.handle(mission(&Keypair::generate(), |_| {}))), "bad_signature");
+        assert_eq!(code(e.handle(mission(&Keypair::generate(), |_| {}), SESSION)), "bad_signature");
     }
 
     #[test]
     fn wrong_recipient_expired_native_and_unknown_target_are_refused() {
         let (e, s) = setup();
-        assert_eq!(code(e.handle(mission(&s, |m| m.raidlet = RaidletId("srv2".into())))), "wrong_raidlet");
-        assert_eq!(code(e.handle(mission(&s, |m| m.expires_at = now() - 1))), "expired");
-        assert_eq!(code(e.handle(mission(&s, |m| m.expires_at = m.issued_at + 100_000))), "expired");
-        assert_eq!(code(e.handle(mission(&s, |m| m.ring = Ring::Native))), "ring_denied");
-        assert_eq!(code(e.handle(mission(&s, |m| m.target = TargetId("autre".into())))), "unknown_target");
+        assert_eq!(code(e.handle(mission(&s, |m| m.raidlet = RaidletId("srv2".into())), SESSION)), "wrong_raidlet");
+        assert_eq!(code(e.handle(mission(&s, |m| m.expires_at = now() - 1), SESSION)), "expired");
+        assert_eq!(code(e.handle(mission(&s, |m| m.expires_at = m.issued_at + 100_000), SESSION)), "expired");
+        assert_eq!(code(e.handle(mission(&s, |m| m.ring = Ring::Native), SESSION)), "ring_denied");
+        assert_eq!(code(e.handle(mission(&s, |m| m.target = TargetId("autre".into())), SESSION)), "unknown_target");
     }
 
     fn approved(m: &mut Mission) {
@@ -400,28 +512,34 @@ mod tests {
     fn native_ring_attack_cases() {
         // plafond local absent : refusé même validé
         let (e, s) = setup();
-        assert_eq!(code(e.handle(mission(&s, approved))), "ring_denied");
+        assert_eq!(code(e.handle(mission(&s, approved), SESSION)), "ring_denied");
         // plafond présent, mais validation absente / auto-validation / script substitué
         let sock = std::env::temp_dir().join(format!("raidlet-native-{}.sock", raidee_trust::random_b64(6)));
         let (e, s) = setup_with(Some(sock.clone()));
-        assert_eq!(code(e.handle(mission(&s, |m| m.ring = Ring::Native))), "not_approved");
+        assert_eq!(code(e.handle(mission(&s, |m| m.ring = Ring::Native), SESSION)), "not_approved");
         assert_eq!(
-            code(e.handle(mission(&s, |m| {
-                approved(m);
-                if let Some(a) = m.approval.as_mut() {
-                    a.approved_by = "claude".into();
-                }
-            }))),
+            code(e.handle(
+                mission(&s, |m| {
+                    approved(m);
+                    if let Some(a) = m.approval.as_mut() {
+                        a.approved_by = "claude".into();
+                    }
+                }),
+                SESSION
+            )),
             "not_approved"
         );
         assert_eq!(
-            code(e.handle(mission(&s, |m| {
-                approved(m);
-                m.script = "rm -rf /tmp/x".into();
-            }))),
+            code(e.handle(
+                mission(&s, |m| {
+                    approved(m);
+                    m.script = "rm -rf /tmp/x".into();
+                }),
+                SESSION
+            )),
             "not_approved"
         );
         // tout est en règle mais aucun exécuteur privilégié n'écoute : refus propre, rien d'exécuté
-        assert_eq!(code(e.handle(mission(&s, approved))), "native_unavailable");
+        assert_eq!(code(e.handle(mission(&s, approved), SESSION)), "native_unavailable");
     }
 }

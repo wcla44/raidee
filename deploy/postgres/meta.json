@@ -1,0 +1,6 @@
+{
+  "database": "raidee",
+  "type": "postgresql",
+  "zones": ["eu"],
+  "owners": ["CHANGE-ME"]
+}

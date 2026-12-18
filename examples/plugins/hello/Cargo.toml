@@ -1,0 +1,29 @@
+# Exemple de plugin hors arbre pour raidee (ADR 0024) : un projet cargo AUTONOME, qui n'appartient
+# pas à l'espace de travail de raidee. Construction :
+#   cargo build --release --target wasm32-unknown-unknown
+#   sha256sum target/wasm32-unknown-unknown/release/raidee_plugin_hello.wasm
+# puis déclaration dans raidlet.toml (docs/plugins.md, « Writing an out-of-tree plugin »).
+[workspace]
+
+[package]
+name = "raidee-plugin-hello"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+# Ici, dans le dépôt de raidee : par chemin. Un vrai plugin hors arbre (dépôt privé) dépend du SDK
+# par une étiquette git, jamais par un chemin hors de son dépôt (ADR 0005) :
+#   raidee-plugin-guest = { git = "https://github.com/<org>/raidee", tag = "v0.5.0" }
+raidee-plugin-guest = { path = "../../../crates/raidee-plugin-guest" }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

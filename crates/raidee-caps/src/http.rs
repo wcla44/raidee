@@ -42,7 +42,7 @@ impl Getter {
                 roots.add(c.map_err(|e| format!("{} : {e}", ca.display()))?).map_err(|e| e.to_string())?;
             }
         }
-        let tls = rustls::ClientConfig::builder_with_provider(Arc::new(raidee_trust::tls::provider()))
+        let tls = rustls::ClientConfig::builder_with_provider(Arc::new(raidee_trust::tls::provider_external()))
             .with_safe_default_protocol_versions()
             .map_err(|e| e.to_string())?
             .with_root_certificates(roots)
@@ -64,7 +64,17 @@ impl Getter {
 
     /// GET avec une authentification donnée.
     pub fn get_auth(&self, url: &str, query: &[(&str, String)], auth: Auth) -> Result<Vec<u8>, ToolError> {
+        self.get_with(url, query, auth, &[])
+    }
+
+    /// GET avec une authentification et des en-têtes supplémentaires (`X-Scope-OrgID` de Mimir…).
+    /// Les valeurs d'en-tête sont validées par l'appelant à la configuration ; reqwest refuse en
+    /// plus tout CR/LF (pas d'injection d'en-tête).
+    pub fn get_with(&self, url: &str, query: &[(&str, String)], auth: Auth, headers: &[(&str, String)]) -> Result<Vec<u8>, ToolError> {
         let mut rb = self.client.get(url).query(query).header("accept", "application/json");
+        for (k, v) in headers {
+            rb = rb.header(*k, v.as_str());
+        }
         match auth {
             Auth::None => {}
             Auth::Bearer(t) => rb = rb.bearer_auth(t),

@@ -8,6 +8,10 @@ rust-version.workspace = true
 publish.workspace = true
 
 
+[build-dependencies]
+sqlite3mc-src.workspace = true
+cc.workspace = true
+
 [dependencies]
 raidee-proto.workspace = true
 raidee-cli-kit.workspace = true
@@ -23,6 +27,16 @@ axum-server.workspace = true
 rustls.workspace = true
 rcgen.workspace = true
 rusqlite.workspace = true
+hkdf.workspace = true
+sha2.workspace = true
+hex.workspace = true
+zeroize.workspace = true
+rusty-s3.workspace = true
+reqwest.workspace = true
+rand.workspace = true
+postgres.workspace = true
+tokio-postgres-rustls.workspace = true
+rustls-native-certs.workspace = true
 anstream.workspace = true
 base64.workspace = true
 

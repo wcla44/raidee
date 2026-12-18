@@ -105,7 +105,7 @@ fn summarize(der: &[u8], i: usize) -> String {
 
 /// Sonde TLS vers `addr`, en annonçant `sni`.
 pub fn probe(addr: SocketAddr, sni: &str) -> Result<String, ToolError> {
-    let provider = Arc::new(raidee_trust::tls::provider());
+    let provider = Arc::new(raidee_trust::tls::provider_external());
     let rec = Arc::new(Recorder { chain: Mutex::new(Vec::new()), provider: provider.clone() });
     let cfg = rustls::ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()

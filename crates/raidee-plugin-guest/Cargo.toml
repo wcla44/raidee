@@ -1,0 +1,28 @@
+# SDK invité des plugins hors arbre de raidee (ADR 0024).
+#
+# Hors de l'espace de travail principal : il vise `wasm32-unknown-unknown` et porte le code d'ABI
+# (exports, pointeurs) qui exige `unsafe`, confiné au module `abi`. Un plugin hors arbre en dépend
+# par une étiquette git (ADR 0005) :
+#   raidee-plugin-guest = { git = "https://github.com/<org>/raidee", tag = "v0.5.0" }
+# Espace de travail à lui seul (et exclu de celui du dépôt).
+[workspace]
+
+[package]
+name = "raidee-plugin-guest"
+description = "SDK invité des plugins hors arbre de raidee : manifeste, ABI, appels de capacités"
+version = "0.5.0"
+edition = "2024"
+license = "Apache-2.0"
+rust-version = "1.85"
+publish = false
+
+[dependencies]
+serde = { version = "1", default-features = false, features = ["derive", "std"] }
+serde_json = { version = "1", default-features = false, features = ["std"] }
+
+[lints.rust]
+unsafe_code = "deny"
+missing_docs = "warn"
+
+[lints.clippy]
+unwrap_used = "warn"

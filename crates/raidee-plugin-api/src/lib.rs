@@ -463,6 +463,44 @@ pub trait AlertsRo: Send + Sync {
     fn silences(&self) -> Result<Vec<String>, ToolError>;
 }
 
+/// Une colonne d'un résultat SQL.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SqlColumn {
+    /// Nom (tel que renvoyé par le serveur ; peut être dupliqué).
+    pub name: String,
+    /// Nom du type PostgreSQL (`int8`, `text`, `jsonb`, `timestamptz`…).
+    pub type_name: String,
+}
+
+/// Résultat borné d'une requête SQL : chaque valeur est sa représentation texte côté serveur
+/// (`NULL` → `None`), quel que soit son type.
+#[derive(Debug, Clone, Default)]
+pub struct SqlRows {
+    /// Colonnes, dans l'ordre.
+    pub columns: Vec<SqlColumn>,
+    /// Lignes (autant de valeurs que de colonnes).
+    pub rows: Vec<Vec<Option<String>>>,
+    /// Résultat tronqué, et pourquoi (plafond de lignes ou d'octets) ; `None` s'il est complet.
+    pub truncated: Option<String>,
+}
+
+/// `sql-ro` : une base PostgreSQL en lecture (ADR 0023).
+///
+/// La destination et le compte viennent **uniquement** de la configuration de la cible. Chaque
+/// requête est une instruction unique (protocole étendu), exécutée dans une transaction
+/// `READ ONLY` annulée à la fin, sous `statement_timeout`, avec des plafonds de lignes et
+/// d'octets ; et le compte est vérifié à chaque connexion : un rôle trop privilégié (superuser,
+/// droits d'écriture, rôles prédéfinis dangereux…) est refusé.
+pub trait SqlRo: Send + Sync {
+    /// Exécute une instruction de lecture (`SELECT`, `WITH`, `VALUES`, `TABLE`, `SHOW`,
+    /// `EXPLAIN`). `params` : paramètres `$1…`, toujours de type `text` (convertis par le
+    /// serveur : `$1::int`).
+    /// `max_rows` est ramené au plafond de la cible.
+    fn query(&self, sql: &str, params: &[&str], max_rows: u64) -> Result<SqlRows, ToolError>;
+    /// Vérifie la connexion et le compte ; renvoie un résumé (rôle, base, version).
+    fn check(&self) -> Result<String, ToolError>;
+}
+
 /// L'ensemble des capacités accordées à une cible pour une mission.
 #[derive(Default)]
 pub struct CapSet<'a> {
@@ -484,6 +522,8 @@ pub struct CapSet<'a> {
     pub units: Option<&'a dyn Units>,
     /// `k8s-ro`
     pub k8s: Option<&'a dyn K8sRo>,
+    /// `sql-ro`
+    pub sql: Option<&'a dyn SqlRo>,
 }
 
 impl<'a> CapSet<'a> {
@@ -522,5 +562,9 @@ impl<'a> CapSet<'a> {
     /// `alerts-ro`, ou [`ToolError::MissingCap`].
     pub fn alerts(&self) -> Result<&'a dyn AlertsRo, ToolError> {
         self.alerts.ok_or(ToolError::MissingCap("alerts-ro"))
+    }
+    /// `sql-ro`, ou [`ToolError::MissingCap`].
+    pub fn sql(&self) -> Result<&'a dyn SqlRo, ToolError> {
+        self.sql.ok_or(ToolError::MissingCap("sql-ro"))
     }
 }

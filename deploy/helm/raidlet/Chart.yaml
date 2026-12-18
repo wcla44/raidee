@@ -2,6 +2,6 @@ apiVersion: v2
 name: raidlet
 description: raidlet in-cluster — diagnostic en lecture seule du cluster, de son monitoring interne et de ses bases
 type: application
-version: 0.4.0
-appVersion: "0.4.0"
+version: 0.5.0
+appVersion: "0.5.0"
 keywords: [raidee, diagnostic, sre, read-only]

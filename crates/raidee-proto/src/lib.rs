@@ -11,7 +11,10 @@
 use serde::{Deserialize, Serialize};
 
 /// Version du protocole. Incrémentée à chaque changement incompatible.
-pub const PROTOCOL_VERSION: u32 = 1;
+/// v2 : missions liées à la session ([`Mission::session`], ADR 0027).
+/// v3 : signatures hybrides post-quantiques et annonce de la clé du serveur ([`ToRaidlet::ServerKey`],
+/// ADR 0029).
+pub const PROTOCOL_VERSION: u32 = 3;
 
 /// Identifiant d'une cible (un nœud, un cluster, une base…), unique dans un raidlet.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -66,6 +69,11 @@ pub struct Mission {
     /// Validation humaine : OBLIGATOIRE pour l'anneau `native`, absente sinon.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub approval: Option<Approval>,
+    /// Session (protocole ≥ 2) : le nonce du défi d'authentification de la connexion sur laquelle
+    /// la mission est envoyée. Couvert par la signature : une mission captée ne vaut que sur
+    /// cette connexion, jamais après une reconnexion ou un redémarrage du raidlet (ADR 0027).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
     /// Signature du serveur sur tous les champs précédents. Optionnelle en v0 uniquement.
     pub signature: Option<String>,
 }
@@ -206,6 +214,15 @@ pub enum ToRaidlet {
     },
     /// Authentification réussie : le raidlet peut envoyer `Hello`.
     Accepted,
+    /// Clé de signature HYBRIDE du serveur (Ed25519 + ML-DSA-87), envoyée juste après `Hello` aux
+    /// raidlets de protocole ≥ 3 et avant toute mission (ADR 0029). Un raidlet qui n'épingle que
+    /// la moitié Ed25519 l'adopte si elle porte la même identité Ed25519 et que la preuve vérifie.
+    ServerKey {
+        /// Clé publique hybride.
+        key: String,
+        /// Preuve de possession des deux moitiés, liée au raidlet et à la session.
+        proof: String,
+    },
     /// Exécuter une mission.
     Mission(Box<Mission>),
     /// Produire un état (et éventuellement sa différence avec un état antérieur).

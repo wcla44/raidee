@@ -145,3 +145,88 @@ authenticates, records and attributes the session.
 
 A single TLS port: `/api/v1`, `/mcp`, `/raidlet`, `/hooks/<source>`. The server **holds no
 credentials to production or to observability** (I11) and executes nothing (I2).
+
+The TLS listener accepts **hybrid post-quantum key exchange only** (P-384 + ML-KEM-1024 or
+X25519 + ML-KEM-768, TLS 1.3, [ADR 0028](adr/0028-echange-de-cles-hybride-post-quantique.md)).
+Signatures are hybrid too (Ed25519 + ML-DSA-87,
+[ADR 0029](adr/0029-signatures-hybrides-post-quantiques.md)).
+
+Upgrading from 0.4: set `allow_classical_tls = true` under `[server]`, upgrade the server, then the
+raidlets and CLIs, then remove it. Existing keys are completed in place (same Ed25519 identity,
+no re-enrollment); `raidee raidlet ls -o json` shows each raidlet's `key` (`hybrid` / `ed25519`).
+Keys mounted read-only (Secrets) are not completed: replace them with hybrid ones.
+
+### Behind a TLS-terminating proxy (ingress) — ADR 0025
+
+```toml
+[server]
+url = "https://raidee.example.internal"            # public URL, through the proxy
+listen = "0.0.0.0:8443"                            # TLS, self-signed: raidlets connect here (pinned)
+listen_http = "0.0.0.0:8080"                       # plain HTTP, for the proxy only; never /raidlet
+raidlet_url = "https://raidee-server.raidee.svc:8443"  # carried by join tokens
+```
+
+Clients then trust the proxy's certificate authority instead of pinning:
+
+```sh
+raidee login https://raidee.example.internal --ca system --token-file admin.token
+raidee login https://raidee.example.internal --ca corp-ca.pem --token-file admin.token
+```
+
+Restrict `listen_http` to the proxy (network policy): bearer tokens cross it in clear. Raidlets
+never go through the proxy: their authentication is bound to the server's certificate.
+
+### Storage: SQLite, SQLite replicated to S3, or PostgreSQL
+
+By default the server keeps its state (users, token hashes, raidlets, groups, policies, inbox,
+mission outputs, hash-chained audit) in `<data_dir>/raidee.db` (SQLite). On a platform **without
+persistent volumes**, an `emptyDir` would lose all of it, the audit included, at each restart.
+Two ways out: an encrypted SQLite database **continuously replicated to S3**
+([ADR 0026](adr/0026-sqlite-chiffre-et-replique-s3.md)), or PostgreSQL
+([ADR 0022](adr/0022-stockage-postgresql.md)).
+
+#### SQLite replicated to S3 (no volume, no database server)
+
+1. On a workstation: `raidee server init`, then add `[server] secrets_dir`,
+   `[storage.encryption]` and `[storage.replica]` ([configuration](config.md#encryption-and-replication-of-the-sqlite-database-adr-0026));
+   generate the master key with `openssl rand -hex 32`.
+2. `raidee server db encrypt`, then `raidee server db replica seed`: the database (with the first
+   admin) becomes generation 1 in the bucket.
+3. Put `tls.crt`, `tls.key`, `signing.key`, the master key and the S3 keys in Secrets mounted
+   read-only; `data_dir` is an `emptyDir`. **One replica, `strategy: Recreate`**, and a
+   `terminationGracePeriodSeconds` above 10 s + `shutdown_flush_timeout_s`.
+4. At each start the pod restores the database from the bucket, publishes a new generation,
+   then ships committed transactions every `interval_ms`. On SIGTERM it ships the tail before
+   exiting. `raidee server db replica status` lists the generations; `raidee server db replica
+   restore --to <dir>` makes an offline copy (still encrypted, same key).
+
+Give the S3 key access to its prefix only: whoever can write there can roll the database back.
+If a second server writes to the same prefix, the first one stops (exit code 75).
+
+#### PostgreSQL
+
+1. Have the database created from `deploy/postgres/` (sql-migrate migrations, `meta.json` to
+   complete with your owners and zones). In development: `raidee server db migrate`.
+2. Give the server its credentials **as a file or an environment variable**, never in
+   `server.toml` (a `dsn`, `url` or `password` key there is refused):
+
+   ```toml
+   [storage]
+   backend = "postgres"
+   credentials_file = "/run/secrets/raidee-db/credentials.json"
+   # {"type": "postgresql", "user": "…", "password": "…", "database": "raidee",
+   #  "ssl": true, "writers": ["db-1.example.internal:5432"]}
+   # or: dsn_file = "/run/secrets/raidee-db/dsn"   or: dsn_env = "RAIDEE_DB_DSN"
+   tls = "verify-full"        # default: TLS required, chain and host name verified
+   # ca_file = "/etc/raidee-server/db-ca.pem"   # default: the system roots
+   ```
+
+3. `raidee server db status` must say "up to date"; then `raidee server admin user-add <admin>`
+   (the users of a SQLite install are not migrated) and `raidee server serve`.
+
+At startup the server refuses a database whose schema is behind or ahead of its binary, whose
+append-only protections are disabled, or that it cannot reach: apply the migrations **before**
+deploying a binary that needs them. Several writers are allowed (`writers`): the server connects to
+the one that accepts writes. The database role needs `SELECT, INSERT, UPDATE, DELETE` and should
+not own the tables. `data_dir` still holds the signing key, the TLS certificate and published
+releases.

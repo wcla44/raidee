@@ -1,6 +1,6 @@
 # 0015 — Proposal inbox, `native` ring, groups and apply policies
 
-- **Status**: accepted
+- **Status**: accepted; point 6 amended by [ADR 0021](0021-groupes-et-inventaire-declaratif.md)
 - **Date**: 2026-12-16
 - **Amends**: invariant I9 (see "Consequences")
 

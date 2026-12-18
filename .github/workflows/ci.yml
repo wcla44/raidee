@@ -1,7 +1,7 @@
 # raidee CI/CD
 #
 # - every push and pull request: `make ci` (rustfmt --check, clippy -D warnings, tests, layering
-#   rules, Helm chart lint), exactly what `nix develop -c make ci` runs locally;
+#   rules, storage tests on a throwaway PostgreSQL, Helm chart lint), exactly what `nix develop -c make ci` runs locally;
 # - every push that passes: static musl binaries (built and checked; stored as an artifact on
 #   tags only) and `scratch` images pushed to GHCR as `:sha-<commit>` (branch `main` also moves `:edge`);
 # - tag `v*`: same images tagged `<version>` and `latest`, and a GitHub Release with the musl
@@ -49,6 +49,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
+          # out-of-tree plugins (ADR 0024): guest SDK and example built by `make plugin-example`
+          targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
       - uses: azure/setup-helm@v4
         with:

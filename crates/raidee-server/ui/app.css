@@ -303,3 +303,29 @@ body {
 .upd.ok { color: var(--muted); border-color: var(--line-2); background: transparent; }
 .ev-output { margin-top: 6px; }
 .ev-detail > .btn.small { margin-top: 8px; }
+
+/* ── groupes (environnements) ──────────────────────────────────────────────────────────── */
+.inbox.groups { width: min(760px, calc(100vw - 24px)); border-color: rgba(123, 147, 255, .3); box-shadow: 0 20px 80px rgba(0, 0, 0, .55), 0 0 0 1px rgba(123, 147, 255, .08); }
+.grp-create { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.grp-create input, .grp-row input, .pol-sel {
+  background: rgba(2, 5, 14, .6); border: 1px solid var(--line-2); border-radius: 9px; color: var(--text); padding: 5px 9px; font: 12.5px var(--sans);
+}
+.grp-create input { flex: 1; min-width: 140px; }
+.grp-create input:focus, .grp-row input:focus, .pol-sel:focus { outline: none; border-color: var(--ray-2); }
+.pol-sel option { background: var(--panel-solid); color: var(--text); }
+.grp-list { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
+.grp-card { padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: rgba(255, 255, 255, .02); }
+.grp-card h3 { margin: 0; font: 600 15px var(--mono); }
+.grp-card .grp-count { margin-left: auto; }
+.grp-card > p { margin: 4px 0; }
+.grp-desc { font-size: 13px; color: #d6dcf0; }
+.grp-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+.grp-row input { flex: 1; min-width: 160px; }
+.grp-row .pol { flex: 1; }
+.inherited { font: 11px var(--mono); color: var(--muted); border: 1px dashed var(--line-2); border-radius: 999px; padding: 1px 7px; cursor: help; }
+.pol { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.chip.mem.link { cursor: pointer; }
+.chip.mem.link:hover { border-color: var(--ray-2); }
+.chip.mem.declared { opacity: .6; border-style: dashed; background: transparent; cursor: help; }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.kv dd .pol { margin-top: 2px; }

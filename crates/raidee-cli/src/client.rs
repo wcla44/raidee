@@ -21,8 +21,14 @@ pub struct ClientConfig {
 pub struct Context {
     /// URL.
     pub url: String,
-    /// Empreinte épinglée du certificat.
+    /// Empreinte épinglée du certificat (`sha256:…`) ; vide si `ca` est donné.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub fingerprint: String,
+    /// Vérification par autorité de certification au lieu de l'épinglage (ADR 0025) : `system`
+    /// (magasin du système) ou le chemin d'un fichier PEM d'AC. Pour un serveur derrière un proxy
+    /// qui termine TLS avec un certificat d'AC (ingress).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ca: Option<String>,
     /// Clé publique de release épinglée (ADR 0016) : pour `raidee upgrade`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub release_key: Option<String>,
@@ -67,6 +73,100 @@ pub fn set_token(ctx: &str, token: Option<&str>) -> Result<(), String> {
     std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())
 }
 
+/// Comment faire confiance au serveur.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Trust {
+    /// Un certificat précis (`sha256:…`) : serveur raidee en direct, certificat auto-signé.
+    Pinned(String),
+    /// Les autorités du magasin du système.
+    SystemCa,
+    /// Les autorités d'un fichier PEM.
+    CaFile(PathBuf),
+}
+
+impl Trust {
+    /// Depuis les options de `login` (exactement une des deux).
+    pub fn from_flags(fingerprint: Option<String>, ca: Option<String>) -> Result<Trust, CallError> {
+        match (fingerprint, ca) {
+            (Some(fp), None) => {
+                if !fp.trim().to_ascii_lowercase().starts_with("sha256:") {
+                    return Err(CallError("--fingerprint : sha256:<hex> attendu".into(), Exit::Usage));
+                }
+                Ok(Trust::Pinned(fp))
+            }
+            (None, Some(ca)) => Ok(Trust::from_ca(&ca)),
+            (Some(_), Some(_)) => Err(CallError("--fingerprint ou --ca, pas les deux".into(), Exit::Usage)),
+            (None, None) => Err(CallError(
+                "--fingerprint sha256:… (serveur en direct, affichée par raidee server init) ou --ca system|<fichier.pem> \
+                 (serveur derrière un proxy TLS)"
+                    .into(),
+                Exit::Usage,
+            )),
+        }
+    }
+
+    fn from_ca(ca: &str) -> Trust {
+        if ca == "system" { Trust::SystemCa } else { Trust::CaFile(PathBuf::from(ca)) }
+    }
+
+    /// Celle d'un contexte enregistré.
+    pub fn of(ctx: &Context) -> Result<Trust, CallError> {
+        match (&ctx.ca, ctx.fingerprint.is_empty()) {
+            (Some(ca), _) => Ok(Trust::from_ca(ca)),
+            (None, false) => Ok(Trust::Pinned(ctx.fingerprint.clone())),
+            // un contexte sans ancre de confiance ne doit pas retomber sur « tout accepter »
+            (None, true) => Err(CallError("contexte sans empreinte ni AC : refaire raidee login".into(), Exit::Usage)),
+        }
+    }
+
+    /// Pour l'enregistrer dans un contexte : (empreinte, ca).
+    pub fn to_context(&self) -> (String, Option<String>) {
+        match self {
+            Trust::Pinned(fp) => (fp.clone(), None),
+            Trust::SystemCa => (String::new(), Some("system".into())),
+            Trust::CaFile(p) => (String::new(), Some(p.display().to_string())),
+        }
+    }
+
+    /// Configuration TLS. Fail-closed : un magasin ou un fichier sans aucune AC utilisable est une
+    /// erreur, jamais une configuration qui n'accepterait rien… ou tout.
+    fn tls_config(&self) -> Result<rustls::ClientConfig, CallError> {
+        let roots = match self {
+            Trust::Pinned(fp) => return Ok(raidee_trust::tls::pinned_client_config(fp)),
+            Trust::SystemCa => {
+                let found = rustls_native_certs::load_native_certs();
+                let mut roots = rustls::RootCertStore::empty();
+                let (added, _) = roots.add_parsable_certificates(found.certs);
+                if added == 0 {
+                    return Err(CallError("aucune autorité de certification dans le magasin du système".into(), Exit::Error));
+                }
+                roots
+            }
+            Trust::CaFile(path) => {
+                use rustls::pki_types::{CertificateDer, pem::PemObject};
+                let certs: Vec<CertificateDer<'static>> = CertificateDer::pem_file_iter(path)
+                    .map_err(|e| CallError(format!("{} : {e}", path.display()), Exit::Usage))?
+                    .collect::<Result<_, _>>()
+                    .map_err(|e| CallError(format!("{} : PEM invalide : {e}", path.display()), Exit::Usage))?;
+                let mut roots = rustls::RootCertStore::empty();
+                let (added, _) = roots.add_parsable_certificates(certs);
+                if added == 0 {
+                    return Err(CallError(format!("{} : aucun certificat d'AC utilisable", path.display()), Exit::Usage));
+                }
+                roots
+            }
+        };
+        // par AC = derrière un proxy (ingress) qui n'est pas raidee et ne parle peut-être pas
+        // l'hybride post-quantique : proposé en premier, repli classique accepté (ADR 0028). En
+        // mode épinglé (lien direct au serveur), `pinned_client_config` n'accepte que l'hybride.
+        Ok(rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(raidee_trust::tls::provider_external()))
+            .with_safe_default_protocol_versions()
+            .map_err(|e| CallError(e.to_string(), Exit::Error))?
+            .with_root_certificates(roots)
+            .with_no_client_auth())
+    }
+}
+
 /// Erreur d'appel : message et code de sortie.
 pub struct CallError(pub String, pub Exit);
 
@@ -81,9 +181,13 @@ pub struct Client {
 }
 
 impl Client {
-    /// Client pour une URL et une empreinte données.
-    pub fn new(url: &str, fingerprint: &str, token: &str) -> Result<Client, CallError> {
-        let tls = raidee_trust::tls::pinned_client_config(fingerprint);
+    /// Client pour une URL et une ancre de confiance données.
+    pub fn new(url: &str, trust: &Trust, token: &str) -> Result<Client, CallError> {
+        // jamais d'HTTP en clair : le jeton porteur partirait lisible sur le réseau
+        if !url.starts_with("https://") {
+            return Err(CallError(format!("{url} : https:// obligatoire (le jeton ne voyage jamais en clair)"), Exit::Usage));
+        }
+        let tls = trust.tls_config()?;
         let http = reqwest::blocking::Client::builder()
             .use_preconfigured_tls(tls)
             .timeout(std::time::Duration::from_secs(330))
@@ -110,7 +214,7 @@ impl Client {
             .ok()
             .or_else(|| creds().get(&name).cloned())
             .ok_or_else(|| CallError(format!("pas de jeton pour {name} : raidee login"), Exit::Usage))?;
-        let mut c = Client::new(&ctx.url, &ctx.fingerprint, &token)?;
+        let mut c = Client::new(&ctx.url, &Trust::of(ctx)?, &token)?;
         if c.release_key.is_none() {
             c.release_key = ctx.release_key.clone();
         }
@@ -167,6 +271,11 @@ impl Client {
     /// PUT d'octets bruts.
     pub fn put_bytes(&self, path: &str, body: Vec<u8>) -> Result<serde_json::Value, CallError> {
         Self::handle(self.http.put(format!("{}{path}", self.url)).bearer_auth(&self.token).body(body).send())
+    }
+
+    /// DELETE.
+    pub fn delete(&self, path: &str) -> Result<serde_json::Value, CallError> {
+        Self::handle(self.http.delete(format!("{}{path}", self.url)).bearer_auth(&self.token).send())
     }
 
     /// PUT JSON.

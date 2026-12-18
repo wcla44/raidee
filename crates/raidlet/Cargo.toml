@@ -18,12 +18,14 @@ raidee-trust.workspace = true
 raidee-plugin-api.workspace = true
 raidee-caps.workspace = true
 raidee-sandbox.workspace = true
+raidee-plugin-host.workspace = true
 raidee-plugin-sys.workspace = true
 raidee-plugin-logs.workspace = true
 raidee-plugin-net.workspace = true
 raidee-plugin-obs.workspace = true
 raidee-plugin-files.workspace = true
 raidee-plugin-k8s.workspace = true
+raidee-plugin-sql.workspace = true
 clap.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -36,6 +38,9 @@ rustls.workspace = true
 regex.workspace = true
 reqwest.workspace = true
 anstream.workspace = true
+
+[dev-dependencies]
+wat.workspace = true
 
 [lints]
 workspace = true

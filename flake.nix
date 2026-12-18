@@ -5,7 +5,8 @@
   #
   #   devShells.default   la toolchain de développement : Rust stable (+ clippy, rustfmt,
   #                       rust-analyzer), helm (lint du chart), kubectl (bancs locaux UNIQUEMENT,
-  #                       avec un KUBECONFIG explicite). `make ci` y tourne tel quel.
+  #                       avec un KUBECONFIG explicite), postgresql (tests du stockage PostgreSQL,
+  #                       base jetable). `make ci` y tourne tel quel.
   #   packages.*          les binaires, en **musl statique** : le raidlet est copié sur des
   #                       serveurs de prod (Debian, RHEL, Ubuntu de tous âges). Un binaire glibc
   #                       construit par nix ne démarre nulle part ailleurs (son interpréteur est
@@ -70,6 +71,10 @@
                 };
               };
               cargoBuildFlags = [ "-p" package ];
+              # le SQLite lié est sqlite3mc (build.rs du serveur, ADR 0026) : jamais celui que
+              # trouverait pkg-config (doublon de .cargo/config.toml, que la vendorisation de nix
+              # pourrait réécrire)
+              SQLITE3_NO_PKG_CONFIG = "1";
               preBuild = ''
                 found=0
                 for d in "$cargoDepsCopy"/wasmux-* "$NIX_BUILD_TOP"/cargo-vendor-dir/wasmux-*; do
@@ -127,6 +132,8 @@
         let
           rust = pkgs.rust-bin.stable.latest.default.override {
             extensions = [ "rust-src" "rust-analyzer" "clippy" "rustfmt" ];
+            # plugins hors arbre (ADR 0024) : modules WASM sans WASI, construits avec le SDK invité
+            targets = [ "wasm32-unknown-unknown" ];
           };
           rustStatic = pkgs.rust-bin.stable.latest.default.override {
             targets = [ "x86_64-unknown-linux-musl" ];
@@ -135,7 +142,9 @@
         {
           default = pkgs.mkShell {
             name = "raidee-dev";
-            packages = [ rust pkgs.pkg-config pkgs.git pkgs.gnumake pkgs.kubernetes-helm pkgs.kubectl pkgs.jq ];
+            # postgresql : serveur jetable des tests du stockage PostgreSQL (scripts/pg-test.sh, ADR 0022)
+            # garage, curl : S3 jetable du test de bout en bout de la réplication (tests/redteam/replica.sh, ADR 0026)
+            packages = [ rust pkgs.pkg-config pkgs.git pkgs.gnumake pkgs.kubernetes-helm pkgs.kubectl pkgs.jq pkgs.postgresql_17 pkgs.garage pkgs.curl ];
             RUST_SRC_PATH = "${rust}/lib/rustlib/src/rust/library";
             # un target/ propre à ce shell : les artefacts d'une autre toolchain (rustup, nix
             # profile) ne sont pas réutilisables et casseraient clippy (« incompatible rustc »)

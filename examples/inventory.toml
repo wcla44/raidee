@@ -1,0 +1,33 @@
+# raidee inventory (ADR 0021) — apply with: raidee inventory apply -f inventory.toml [--prune]
+#
+# [groups.<name>]      description = "…", apply = "off" | "human" | "danger" (absent: human)
+# [raidlets.<name>]    group = "<group>" (absent: default), apply = override (absent: inherit)
+#
+# A raidlet declared here lands in its group when it enrolls; one that is not declared lands in
+# the group of its join token, else in `default`.
+
+[groups.default]
+description = "Default pool: raidlets nobody placed"
+apply = "off"
+
+[groups.prod]
+description = "Production"
+apply = "human"
+
+[groups.staging]
+description = "Staging"
+apply = "human"
+
+[groups.lab]
+description = "Disposable test bench"
+apply = "danger"
+
+[raidlets.web1]
+group = "prod"
+
+[raidlets.db1]
+group = "prod"
+apply = "off"
+
+[raidlets.lab1]
+group = "lab"

@@ -50,6 +50,12 @@ async fn refuse(ws: &mut WebSocket, code: &str, message: &str) -> Result<(), Str
     Err(format!("{code} : {message}"))
 }
 
+/// `new` est-elle la version hybride de la clé historique `old` ? (jamais l'inverse : une clé
+/// enregistrée hybride ne redescend pas vers Ed25519 seule)
+fn key_upgrade(old: &str, new: &str) -> bool {
+    !raidee_trust::is_hybrid_public(old) && raidee_trust::is_hybrid_public(new) && raidee_trust::same_ed25519(old, new)
+}
+
 async fn session(app: Shared, mut ws: WebSocket) -> Result<(), String> {
     // 1. identité annoncée
     let (name, pubkey, join_secret) = match recv(&mut ws).await? {
@@ -73,20 +79,36 @@ async fn session(app: Shared, mut ws: WebSocket) -> Result<(), String> {
     let existing = app.store.raidlet(&name)?;
     // un pod qui redémarre présente encore son jeton (variable d'environnement) : si la même clé
     // est déjà enregistrée, le jeton est ignoré (et non « consommé deux fois »)
-    let join_secret = join_secret.filter(|_| !existing.as_ref().is_some_and(|r| r.pubkey == pubkey));
+    let join_secret = join_secret.filter(|_| !existing.as_ref().is_some_and(|r| r.pubkey == pubkey || key_upgrade(&r.pubkey, &pubkey)));
     if let Some(secret) = join_secret {
-        let auto = match app.store.join_consume(&name, &secret) {
-            Ok(a) => a,
+        let (status, group) = match app.store.enroll(&name, &secret, &pubkey) {
+            Ok(x) => x,
+            // pas d'audit des refus : n'importe qui (clé jetable, faux secret) pourrait le remplir
             Err(e) => return refuse(&mut ws, "bad_token", &e).await,
         };
-        let status = if auto { "approved" } else { "pending" };
-        app.store.raidlet_put(&name, &pubkey, status)?;
-        app.store.audit(&format!("raidlet:{name}"), "raidlet.enrolled", serde_json::json!({"status": status, "pubkey": pubkey}))?;
-        if !auto {
+        app.store.audit(
+            &format!("raidlet:{name}"),
+            "raidlet.enrolled",
+            serde_json::json!({"status": status, "group": group, "pubkey": pubkey}),
+        )?;
+        app.emit("raidlet.enrolled", serde_json::json!({"raidlet": name, "status": status, "group": group}));
+        if status != "approved" {
             return refuse(&mut ws, "pending_approval", &format!("enrôlement enregistré ; à approuver : raidee raidlet approve {name}"))
                 .await;
         }
     } else {
+        let mut existing = existing;
+        // clé historique (Ed25519) → sa version hybride : même identité Ed25519, et la preuve
+        // ci-dessus a été vérifiée avec les DEUX moitiés de la nouvelle clé (ADR 0029). Un raidlet
+        // révoqué reste révoqué (contrôlé juste après, sans rien écrire).
+        if let Some(r) = existing.as_mut().filter(|r| r.status != "revoked" && r.pubkey != pubkey && key_upgrade(&r.pubkey, &pubkey)) {
+            if !app.store.raidlet_key_upgrade(&name, &r.pubkey, &pubkey)? {
+                return refuse(&mut ws, "bad_key", "clé modifiée entre-temps").await;
+            }
+            app.store.audit(&format!("raidlet:{name}"), "raidlet.key_upgraded", serde_json::json!({"pubkey": pubkey}))?;
+            app.emit("raidlet.key_upgraded", serde_json::json!({"raidlet": name}));
+            r.pubkey = pubkey.clone();
+        }
         match existing {
             None => return refuse(&mut ws, "unknown", "raidlet inconnu : s'enrôler avec un jeton").await,
             Some(r) if r.pubkey != pubkey => return refuse(&mut ws, "bad_key", "clé différente de celle enregistrée").await,
@@ -103,6 +125,12 @@ async fn session(app: Shared, mut ws: WebSocket) -> Result<(), String> {
         FromRaidlet::Hello(h) if h.raidlet.0 == name => h,
         _ => return refuse(&mut ws, "protocol", "Hello attendu").await,
     };
+    // clé hybride du serveur, AVANT toute mission (ADR 0029) : le raidlet qui n'en épingle que la
+    // moitié Ed25519 l'adopte ; celui qui l'épingle déjà vérifie qu'elle n'a pas changé
+    if hello.protocol >= 3 && app.key.is_hybrid() {
+        let proof = raidee_trust::sign_server_key(&app.key, &name, &nonce);
+        send(&mut ws, &ToRaidlet::ServerKey { key: app.key.public_b64(), proof }).await?;
+    }
     let conflict = {
         let conns = app.conns();
         hello.targets.iter().find_map(|t| {
@@ -119,7 +147,7 @@ async fn session(app: Shared, mut ws: WebSocket) -> Result<(), String> {
     app.store.audit(&format!("raidlet:{name}"), "raidlet.connected", serde_json::json!({"version": hello.version, "targets": hello.targets.iter().map(|t| &t.id.0).collect::<Vec<_>>(), "degraded": hello.degraded}))?;
     let (tx, mut rx) = mpsc::unbounded_channel::<ToRaidlet>();
     let sid = SESSIONS.fetch_add(1, Ordering::SeqCst);
-    app.conns().insert(name.clone(), Conn { tx: tx.clone(), hello, pending: HashMap::new(), session: sid });
+    app.conns().insert(name.clone(), Conn { tx: tx.clone(), hello, pending: HashMap::new(), session: sid, challenge: nonce.clone() });
     eprintln!("raidlet {name} connecté");
     app.emit("raidlet.connected", serde_json::json!({"raidlet": name}));
 

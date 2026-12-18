@@ -11,3 +11,5 @@ testbed/.obs/
 result*
 local/
 __pycache__/
+# SDK invité des plugins (espace de travail à lui) : bibliothèque, pas de Cargo.lock commité
+crates/raidee-plugin-guest/Cargo.lock

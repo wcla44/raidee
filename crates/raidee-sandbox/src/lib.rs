@@ -10,7 +10,7 @@
 //! Le script de l'agent IA n'est jamais analysé : la sûreté vient de ce qui existe ici.
 
 use raidee_plugin_api::{
-    AlertsRo, CapSet, HttpRo, Journal, K8sRo, LogsRo, MetricsRo, NetProbe, Tool, ToolError, Units, VfsRo, parse_args, usage,
+    AlertsRo, CapSet, HttpRo, Journal, K8sRo, LogsRo, MetricsRo, NetProbe, SqlRo, Tool, ToolError, Units, VfsRo, parse_args, usage,
 };
 use std::io::{Read, Seek};
 use std::sync::Arc;
@@ -41,6 +41,8 @@ pub struct Caps {
     pub units: Option<Arc<dyn Units>>,
     /// `k8s-ro`
     pub k8s: Option<Arc<dyn K8sRo>>,
+    /// `sql-ro`
+    pub sql: Option<Arc<dyn SqlRo>>,
 }
 
 impl Caps {
@@ -56,6 +58,7 @@ impl Caps {
             alerts: self.alerts.as_deref(),
             units: self.units.as_deref(),
             k8s: self.k8s.as_deref(),
+            sql: self.sql.as_deref(),
         }
     }
     /// Noms des capacités présentes.
@@ -87,6 +90,9 @@ impl Caps {
         }
         if self.k8s.is_some() {
             v.push("k8s-ro");
+        }
+        if self.sql.is_some() {
+            v.push("sql-ro");
         }
         v
     }
@@ -140,6 +146,11 @@ impl Sandbox {
         Sandbox { caps: Arc::new(caps), tools }
     }
 
+    /// Capacités de la cible (auto-test du raidlet : vérifier un compte `sql-ro`…).
+    pub fn caps(&self) -> &Caps {
+        &self.caps
+    }
+
     /// Outils exposés.
     pub fn tools(&self) -> Vec<&dyn Tool> {
         self.tools.iter().map(|t| t.as_ref()).collect()
@@ -184,6 +195,15 @@ impl Sandbox {
         let truncated = out.truncated();
         Ok(RunOutput { exit: out.status.shell_code(), stdout: out.stdout, stderr: out.stderr, truncated })
     }
+}
+
+/// Noms de commande déjà pris dans la sandbox : `tools` et les programmes embarqués (busybox, jq).
+/// Un outil de plugin hors arbre ne peut pas en porter un (ADR 0024) : il masquerait le vrai
+/// programme, puisqu'un outil homonyme le REMPLACE à son chemin (voir [`Sandbox::run`]).
+pub fn reserved_command_names() -> Vec<String> {
+    let mut v: Vec<String> = wasmux::commands().into_iter().map(|c| c.name).collect();
+    v.push("tools".into());
+    v
 }
 
 fn errno(e: &ToolError) -> Errno {

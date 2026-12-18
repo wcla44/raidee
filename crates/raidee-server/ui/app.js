@@ -206,6 +206,62 @@ const I18N = {
     "f.stderr": "sortie d'erreur",
     "f.audit_seq": "n° d'audit",
     "f.script": "script",
+    "groups.btn": "▦ Groupes",
+    "groups.btn.title": "Groupes (environnements) et politique d'écriture",
+    "groups.aria": "Groupes de raidlets",
+    "groups.title": "Groupes",
+    "groups.sub": "environnements · politique d'écriture appliquée à leurs raidlets, surchargeable par raidlet",
+    "groups.loading": "chargement…",
+    "groups.none": "Aucun groupe.",
+    "grp.name": "nom du groupe",
+    "grp.name_ph": "nom (A-Z a-z 0-9 . _ -)",
+    "grp.desc": "description",
+    "grp.desc_ph": "description (facultative)",
+    "grp.policy": "politique d'écriture",
+    "grp.create": "Créer",
+    "grp.cancel": "Annuler",
+    "grp.save": "Enregistrer",
+    "grp.no_desc": "sans description",
+    "grp.inherited": "héritée",
+    "grp.inherited_title": "aucune politique explicite : le défaut s'applique ({m})",
+    "grp.members": "{n} membre(s)",
+    "grp.no_members": "Aucun raidlet.",
+    "grp.declared": "déclaré",
+    "grp.declared_title": "placé d'avance (inventaire ou admin) : il atterrira ici à son enrôlement",
+    "grp.created_by": "créé par {by} {ago}",
+    "grp.delete": "Supprimer…",
+    "grp.delete_confirm": "Confirmer la suppression de {name}",
+    "grp.delete_default": "le groupe default ne se supprime pas",
+    "grp.delete_members": "déplacer d'abord ses membres",
+    "grp.admin_only": "Lecture seule : seul un admin modifie les groupes (ou via l'inventaire : raidee inventory apply -f).",
+    "pol.inherit_default": "hériter du défaut (human)",
+    "pol.inherit_group": "hériter du groupe {g} ({m})",
+    "pol.off": "off · aucune écriture",
+    "pol.human": "human · validation humaine",
+    "pol.danger": "danger · l'agent applique",
+    "pol.confirm_danger": "Confirmer : écritures appliquées sans validation (danger)",
+    "ins.override": "surcharge",
+    "ins.from_default": "défaut",
+    "ins.from_group": "groupe {g}",
+    "ins.from_raidlet": "surcharge du raidlet",
+    "ev.group_created": "groupe {name} créé (écritures : {apply}) par {by}",
+    "ev.group_updated": "groupe {name} modifié par {by}",
+    "ev.group_deleted": "groupe {name} supprimé par {by}",
+    "ev.raidlet_group": "{raidlet} : groupe {from} → {group} (par {by})",
+    "ev.enrolled": "{raidlet} enrôlé dans le groupe {group}",
+    "ev.enrolled_pending": "{raidlet} demande à s'enrôler (groupe {group}) : à approuver",
+    "ev.inventory": "inventaire appliqué : {n} changement(s) par {by}",
+    "ev.inventory_prune": " · avec retrait de ce qu'il ne déclare pas",
+    "f.name": "nom",
+    "f.from": "depuis",
+    "f.group": "groupe",
+    "f.status": "statut",
+    "f.description": "description",
+    "f.enrolled": "enrôlé",
+    "f.changes": "changements",
+    "f.prune": "retrait (prune)",
+    "f.pubkey": "clé publique",
+    "f.inventory_sha256": "sha256 de l'inventaire",
   },
   en: {
     "doc.title": "raidee — see prod without touching it",
@@ -384,6 +440,62 @@ const I18N = {
     "f.stderr": "error output",
     "f.audit_seq": "audit #",
     "f.script": "script",
+    "groups.btn": "▦ Groups",
+    "groups.btn.title": "Groups (environments) and write policy",
+    "groups.aria": "Raidlet groups",
+    "groups.title": "Groups",
+    "groups.sub": "environments · write policy applied to their raidlets, overridable per raidlet",
+    "groups.loading": "loading…",
+    "groups.none": "No groups.",
+    "grp.name": "group name",
+    "grp.name_ph": "name (A-Z a-z 0-9 . _ -)",
+    "grp.desc": "description",
+    "grp.desc_ph": "description (optional)",
+    "grp.policy": "write policy",
+    "grp.create": "Create",
+    "grp.cancel": "Cancel",
+    "grp.save": "Save",
+    "grp.no_desc": "no description",
+    "grp.inherited": "inherited",
+    "grp.inherited_title": "no explicit policy: the default applies ({m})",
+    "grp.members": "{n} member(s)",
+    "grp.no_members": "No raidlet.",
+    "grp.declared": "declared",
+    "grp.declared_title": "placed in advance (inventory or admin): it will land here when it enrolls",
+    "grp.created_by": "created by {by} {ago}",
+    "grp.delete": "Delete…",
+    "grp.delete_confirm": "Confirm deleting {name}",
+    "grp.delete_default": "the default group cannot be deleted",
+    "grp.delete_members": "move its members first",
+    "grp.admin_only": "Read-only: only an admin changes groups (or through the inventory: raidee inventory apply -f).",
+    "pol.inherit_default": "inherit the default (human)",
+    "pol.inherit_group": "inherit group {g} ({m})",
+    "pol.off": "off · no writes",
+    "pol.human": "human · human approval",
+    "pol.danger": "danger · the agent applies",
+    "pol.confirm_danger": "Confirm: writes applied without approval (danger)",
+    "ins.override": "override",
+    "ins.from_default": "default",
+    "ins.from_group": "group {g}",
+    "ins.from_raidlet": "raidlet override",
+    "ev.group_created": "group {name} created (writes: {apply}) by {by}",
+    "ev.group_updated": "group {name} updated by {by}",
+    "ev.group_deleted": "group {name} deleted by {by}",
+    "ev.raidlet_group": "{raidlet}: group {from} → {group} (by {by})",
+    "ev.enrolled": "{raidlet} enrolled in group {group}",
+    "ev.enrolled_pending": "{raidlet} asks to enroll (group {group}): approval needed",
+    "ev.inventory": "inventory applied: {n} change(s) by {by}",
+    "ev.inventory_prune": " · removing what it does not declare",
+    "f.name": "name",
+    "f.from": "from",
+    "f.group": "group",
+    "f.status": "status",
+    "f.description": "description",
+    "f.enrolled": "enrolled",
+    "f.changes": "changes",
+    "f.prune": "prune",
+    "f.pubkey": "public key",
+    "f.inventory_sha256": "inventory sha256",
   },
 };
 
@@ -869,15 +981,26 @@ function onEvent(ev) {
       loadUpdates();
       break;
     case "policy.set":
+    case "group.created":
+    case "group.updated":
+    case "group.deleted":
+    case "raidlet.group":
+    case "raidlet.enrolled":
+    case "inventory.applied":
       scheduleRefresh();
+      loadGroups();
       break;
     case "lagged":
       scheduleRefresh();
       loadInbox();
+      loadGroups();
       return;
   }
   feed(ev);
 }
+
+/** Auteur d'un événement : `by` en direct, `principal` quand il est relu depuis l'audit. */
+const evBy = (ev) => ev.by || ev.principal || "?";
 
 /** Résumé d'une ligne d'activité, dans la langue courante (null : type non affiché). */
 function summarize(ev) {
@@ -908,7 +1031,25 @@ function summarize(ev) {
     case "release.published":
       return { icon: "↑", cls: "ray", parts: tn("ev.release", { version: code(ev.version), by: ev.by }) };
     case "policy.set":
-      return { icon: "⚙", cls: ev.apply === "danger" ? "err" : "ray", parts: tn("ev.policy", { scope: code(ev.scope), apply: ev.apply || t("ev.inherited"), by: ev.by }) };
+      return { icon: "⚙", cls: ev.apply === "danger" ? "err" : "ray", parts: tn("ev.policy", { scope: code(ev.scope), apply: ev.apply || t("ev.inherited"), by: evBy(ev) }) };
+    // groupes : l'historique (relu depuis l'audit) porte `principal` au lieu de `by`, et
+    // `raidlet.group` y nomme le raidlet `name` ; `inventory.applied` y porte la LISTE des changements
+    case "group.created":
+      return { icon: "▦", cls: ev.apply === "danger" ? "err" : "ray", parts: tn("ev.group_created", { name: code(ev.name), apply: ev.apply || t("ev.inherited"), by: evBy(ev) }) };
+    case "group.updated":
+      return { icon: "▦", cls: "ray", parts: tn("ev.group_updated", { name: code(ev.name), by: evBy(ev) }) };
+    case "group.deleted":
+      return { icon: "▦", cls: "warn", parts: tn("ev.group_deleted", { name: code(ev.name), by: evBy(ev) }) };
+    case "raidlet.group":
+      return { icon: "⇄", cls: "ray", parts: tn("ev.raidlet_group", { raidlet: code(ev.raidlet || ev.name || "?"), from: code(ev.from || "?"), group: code(ev.group || "?"), by: evBy(ev) }) };
+    case "raidlet.enrolled": {
+      const ok = ev.status === "approved";
+      return { icon: ok ? "+" : "?", cls: ok ? "ok" : "warn", parts: tn(ok ? "ev.enrolled" : "ev.enrolled_pending", { raidlet: code(ev.raidlet || "?"), group: code(ev.group || "default") }) };
+    }
+    case "inventory.applied": {
+      const n = Array.isArray(ev.changes) ? ev.changes.length : ev.changes ?? "?";
+      return { icon: "≣", cls: "ray", parts: [...tn("ev.inventory", { n, by: evBy(ev) }), ev.prune ? t("ev.inventory_prune") : ""] };
+    }
     default:
       return null;
   }
@@ -916,7 +1057,7 @@ function summarize(ev) {
 
 // ── détail d'une ligne d'activité : tout l'événement, rendu générique en TEXTE ──────────────
 // Ordre d'affichage des champs connus ; les autres suivent par ordre alphabétique, sous leur nom brut.
-const EV_FIELDS = ["type", "ts", "principal", "by", "raidlet", "target", "ring", "mission", "proposal", "apply", "policy", "scope", "exit", "duration_ms", "redactions", "code", "message", "error", "reason", "version", "script_sha256", "audit_seq", "audit_hash", "script"];
+const EV_FIELDS = ["type", "ts", "principal", "by", "raidlet", "target", "ring", "mission", "proposal", "apply", "policy", "scope", "name", "from", "group", "status", "description", "enrolled", "prune", "changes", "exit", "duration_ms", "redactions", "code", "message", "error", "reason", "version", "script_sha256", "audit_seq", "audit_hash", "script"];
 // champs internes au fil, jamais affichés
 const EV_HIDDEN = new Set(["history"]);
 function fieldValue(k, v) {
@@ -1058,6 +1199,8 @@ document.querySelector(".feed .panel-h").addEventListener("click", () => documen
 
 // ── inspecteur ───────────────────────────────────────────────────────────────────────────────
 function select(sel) {
+  if (S.sel?.type === "raidlet") delete S.errs[`r:${S.sel.id}`];
+  if (S.arm && !S.arm.key.startsWith("grp")) disarmKey();
   S.sel = sel;
   draw();
   inspect(sel);
@@ -1075,15 +1218,18 @@ function inspect(sel) {
     if (!r) return inspect(null);
     const ts = S.targets.filter((x) => x.raidlet === r.name);
     const status = r.connected ? ((r.degraded || []).length ? [t("state.degraded"), "warn"] : [t("state.connected"), "ok"]) : [t("state.disconnected"), "err"];
+    const errKey = `r:${r.name}`;
     box.replaceChildren(
       el("div", { class: "ins-h" }, el("h2", {}, r.name), el("span", { class: `badge ${status[1]}` }, status[0])),
       el("p", { class: "muted small" }, t("ins.raidlet_sub")),
+      S.errs[errKey] ? el("div", { class: "note-danger" }, S.errs[errKey]) : null,
       el(
         "dl",
         { class: "kv" },
         el("dt", {}, t("ins.enrollment")), el("dd", {}, r.status),
-        el("dt", {}, t("ins.group")), el("dd", {}, r.group || "default"),
-        el("dt", {}, t("ins.writes")), el("dd", {}, applyBadge(r.apply), el("span", { class: "muted small" }, ` (${r.apply_from || t("ins.default")})`)),
+        el("dt", {}, t("ins.group")), el("dd", {}, isAdmin() ? raidletGroupControl(r) : r.group || "default"),
+        el("dt", {}, t("ins.writes")), el("dd", {}, applyBadge(r.apply), el("span", { class: "muted small" }, ` (${applyFrom(r.apply_from)})`)),
+        isAdmin() ? el("dt", {}, t("ins.override")) : null, isAdmin() ? el("dd", {}, raidletPolicyControl(r)) : null,
         el("dt", {}, t("ins.version")), el("dd", {}, r.version || "—"),
         el("dt", {}, t("ins.seen")), el("dd", {}, r.last_seen ? new Date(r.last_seen * 1000).toLocaleString(locale()) : "—"),
         el("dt", {}, t("ins.targets")), el("dd", {}, String(ts.length)),
@@ -1338,12 +1484,16 @@ async function decide(p, approve, note) {
 }
 function openInbox(open) {
   $("inbox").hidden = !open;
-  if (open) loadInbox();
+  if (open) {
+    if (!$("groups").hidden) openGroups(false);
+    loadInbox();
+  }
 }
 $("inbox-btn").addEventListener("click", () => openInbox($("inbox").hidden));
 $("inbox-close").addEventListener("click", () => openInbox(false));
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !$("inbox").hidden) openInbox(false);
+  if (e.key === "Escape" && !$("groups").hidden) openGroups(false);
 });
 for (const b of document.querySelectorAll("#inbox-tabs .tab"))
   b.addEventListener("click", () => {
@@ -1352,6 +1502,286 @@ for (const b of document.querySelectorAll("#inbox-tabs .tab"))
     S.inbox.sel = null;
     loadInbox();
   });
+
+// ── groupes (environnements) : politique d'écriture par groupe, surchargeable par raidlet ──────
+// L'interface ne décide rien : le serveur vérifie le rôle (admin) et la validité de chaque
+// changement. On cache seulement les commandes à qui ne peut pas s'en servir, et on exige un
+// second clic pour tout passage en `danger` (écritures appliquées sans validation humaine).
+S.groups = { data: null, loadErr: null, drafts: {}, stale: false };
+S.errs = {}; // erreurs d'API à afficher : "groups" (panneau) ou "r:<raidlet>" (inspecteur)
+S.arm = null; // { key, value } : un passage en danger (ou une suppression) attend sa confirmation
+const isAdmin = () => S.me?.role === "admin";
+const MODES = ["off", "human", "danger"];
+/** Politique effective d'un groupe ; inconnue (groupes pas encore chargés) : null. */
+function groupEffective(name) {
+  const g = S.groups.data?.groups?.find((x) => x.name === name);
+  return g ? g.effective : null;
+}
+/** D'où vient la politique effective d'un raidlet (`apply_from` du serveur), en clair. */
+function applyFrom(src) {
+  if (typeof src !== "string" || src === "" || src === "défaut") return t("ins.from_default");
+  if (src.startsWith("group:")) return t("ins.from_group", { g: src.slice(6) });
+  if (src.startsWith("raidlet:")) return t("ins.from_raidlet");
+  return src;
+}
+
+function armKey(key, value, rerender) {
+  clearTimeout(S.armTimer);
+  S.arm = { key, value };
+  S.armTimer = setTimeout(() => {
+    S.arm = null;
+    rerender();
+  }, 6000);
+  rerender();
+}
+function disarmKey() {
+  S.arm = null;
+  clearTimeout(S.armTimer);
+}
+const armedFor = (key) => (S.arm?.key === key ? S.arm : null);
+
+/** Une liste déroulante dont certains choix (passage en danger) demandent un second clic. */
+function armedSelect({ key, value, options, aria, needsConfirm, onCommit, rerender }) {
+  const armed = armedFor(key);
+  const sel = el("select", { class: "pol-sel", "aria-label": aria }, ...options.map(([v, label]) => el("option", { value: v }, label)));
+  sel.value = armed ? armed.value : value;
+  sel.addEventListener("change", () => {
+    const v = sel.value;
+    if (v === value) {
+      disarmKey();
+      return rerender();
+    }
+    if (needsConfirm(v)) return armKey(key, v, rerender);
+    disarmKey();
+    onCommit(v);
+  });
+  const kids = [sel];
+  if (armed) {
+    kids.push(
+      el("button", { class: "btn danger small armed", type: "button", onclick: () => (disarmKey(), onCommit(armed.value)) }, t("pol.confirm_danger")),
+      el("button", { class: "btn ghost small", type: "button", onclick: () => (disarmKey(), rerender()) }, t("grp.cancel")),
+    );
+  }
+  return el("span", { class: "pol" }, ...kids);
+}
+const policyOptions = (inheritLabel) => [["", inheritLabel], ...MODES.map((m) => [m, t(`pol.${m}`)])];
+
+/** Exécute une modification ; l'erreur éventuelle est affichée à l'endroit `where`, jamais avalée. */
+async function mutate(where, call) {
+  try {
+    await call();
+    delete S.errs[where];
+  } catch (e) {
+    if (e instanceof Unauthorized) return showLogin(t("session.expired"));
+    S.errs[where] = String(e.message || e);
+  }
+  await loadGroups({ force: true });
+  scheduleRefresh();
+}
+const setPolicy = (scope, apply) => api("/api/v1/policies", { method: "PUT", body: JSON.stringify({ scope, apply: apply || null }) });
+
+async function loadGroups({ force = false } = {}) {
+  try {
+    S.groups.data = await api("/api/v1/groups");
+    S.groups.loadErr = null;
+  } catch (e) {
+    if (e instanceof Unauthorized) return showLogin(t("session.expired"));
+    S.groups.loadErr = String(e.message || e);
+  }
+  if (!$("groups").hidden) renderGroups({ force });
+  if (S.sel?.type === "raidlet") inspect(S.sel);
+}
+
+// ── inspecteur d'un raidlet : son groupe et sa surcharge (admins) ──────────────────────────
+function raidletGroupControl(r) {
+  const current = r.group || "default";
+  const names = (S.groups.data?.groups || []).map((g) => g.name);
+  if (!names.includes(current)) names.push(current);
+  const override = r.apply_from === `raidlet:${r.name}`;
+  const rerender = () => inspect(S.sel);
+  return armedSelect({
+    key: `rl-mv:${r.name}`,
+    value: current,
+    options: names.map((n) => [n, n]),
+    aria: t("ins.group"),
+    // sans surcharge, le raidlet prend la politique du groupe d'arrivée : danger (ou inconnue) → confirmer
+    needsConfirm: (g) => !override && r.apply !== "danger" && (groupEffective(g) ?? "danger") === "danger",
+    onCommit: (g) => mutate(`r:${r.name}`, () => api(`/api/v1/raidlets/${encodeURIComponent(r.name)}/group`, { method: "PUT", body: JSON.stringify({ group: g }) })),
+    rerender,
+  });
+}
+function raidletPolicyControl(r) {
+  const group = r.group || "default";
+  const override = r.apply_from === `raidlet:${r.name}`;
+  const geff = groupEffective(group);
+  const rerender = () => inspect(S.sel);
+  return armedSelect({
+    key: `rl-pol:${r.name}`,
+    value: override ? r.apply : "",
+    options: policyOptions(t("pol.inherit_group", { g: group, m: geff ?? "?" })),
+    aria: t("ins.override"),
+    // revenir à l'héritage peut aussi rendre le raidlet `danger` : on confirme sur le résultat
+    needsConfirm: (v) => r.apply !== "danger" && (v === "" ? geff ?? "danger" : v) === "danger",
+    onCommit: (v) => mutate(`r:${r.name}`, () => setPolicy(`raidlet:${r.name}`, v)),
+    rerender,
+  });
+}
+
+// ── panneau des groupes ─────────────────────────────────────────────────────────────────────
+function renderGroups({ force = false } = {}) {
+  // ne pas effacer une description en cours de saisie : on réaffichera en quittant le champ
+  const active = document.activeElement;
+  if (!force && active && active.tagName === "INPUT" && $("groups-list").contains(active)) {
+    S.groups.stale = true;
+    return;
+  }
+  S.groups.stale = false;
+  const admin = isAdmin();
+  $("groups-err").replaceChildren(...[S.groups.loadErr, S.errs.groups].filter(Boolean).map((m) => el("div", { class: "note-danger" }, m)));
+  $("grp-create").hidden = !admin;
+  renderCreateButton();
+  const d = S.groups.data;
+  const list = $("groups-list");
+  if (!d) return list.replaceChildren(el("p", { class: "muted small" }, S.groups.loadErr ? "" : t("groups.loading")));
+  const groups = Array.isArray(d.groups) ? d.groups : [];
+  // replaceChildren() écrirait « null » pour un enfant absent : on filtre
+  list.replaceChildren(
+    ...[
+      admin ? null : el("p", { class: "muted small" }, t("grp.admin_only")),
+      ...groups.map((g) => groupCard(g, admin, d.default || "human")),
+      groups.length ? null : el("p", { class: "muted small" }, t("groups.none")),
+    ].filter(Boolean),
+  );
+}
+function groupCard(g, admin, dflt) {
+  const members = Array.isArray(g.members) ? g.members : [];
+  const rerender = () => renderGroups({ force: true });
+  const head = el(
+    "div",
+    { class: "ins-h" },
+    el("h3", {}, g.name),
+    applyBadge(g.effective),
+    g.apply === null || g.apply === undefined ? el("span", { class: "inherited", title: t("grp.inherited_title", { m: dflt }) }, t("grp.inherited")) : null,
+    el("span", { class: "muted small grp-count" }, t("grp.members", { n: members.length })),
+  );
+  const meta = el("p", { class: "muted small" }, g.created_by ? t("grp.created_by", { by: g.created_by, ago: typeof g.created === "number" ? ago(g.created) : "" }) : "");
+  const chips = members.length
+    ? el(
+        "div",
+        { class: "chips" },
+        ...members.map((m) => {
+          const known = S.raidlets.some((x) => x.name === m.name);
+          return el(
+            "span",
+            {
+              class: `chip mem${m.enrolled ? "" : " declared"}${known ? " link" : ""}`,
+              title: m.enrolled ? null : t("grp.declared_title"),
+              role: known ? "button" : null,
+              tabindex: known ? 0 : null,
+              onclick: known ? () => (openGroups(false), select({ type: "raidlet", id: m.name })) : null,
+            },
+            m.name,
+            m.enrolled ? null : el("small", {}, ` · ${t("grp.declared")}`),
+          );
+        }),
+      )
+    : el("p", { class: "muted small" }, t("grp.no_members"));
+  if (!admin) return el("div", { class: "grp-card" }, head, el("p", { class: "grp-desc" }, g.description || t("grp.no_desc")), meta, chips);
+
+  // description éditable : le brouillon survit aux réaffichages déclenchés par le fil
+  const draft = Object.hasOwn(S.groups.drafts, g.name) ? S.groups.drafts[g.name] : g.description || "";
+  const desc = el("input", { type: "text", maxlength: 200, value: draft, placeholder: t("grp.desc_ph"), "aria-label": t("grp.desc") });
+  desc.addEventListener("input", () => (S.groups.drafts[g.name] = desc.value));
+  // réaffichage différé : seulement si le focus quitte la liste (un clic sur « Enregistrer »
+  // déclenche de toute façon son propre réaffichage, et ne doit pas voir son bouton remplacé)
+  desc.addEventListener("focusout", (e) => {
+    if (S.groups.stale && !$("groups-list").contains(e.relatedTarget)) renderGroups({ force: true });
+  });
+  const save = el(
+    "button",
+    {
+      class: "btn small",
+      type: "button",
+      onclick: () =>
+        mutate("groups", async () => {
+          await api(`/api/v1/groups/${encodeURIComponent(g.name)}`, { method: "PUT", body: JSON.stringify({ description: desc.value }) });
+          delete S.groups.drafts[g.name];
+        }),
+    },
+    t("grp.save"),
+  );
+  const policy = armedSelect({
+    key: `grp-pol:${g.name}`,
+    value: g.apply ?? "",
+    options: policyOptions(t("pol.inherit_default")),
+    aria: t("grp.policy"),
+    needsConfirm: (v) => v === "danger" && g.effective !== "danger",
+    onCommit: (v) => mutate("groups", () => setPolicy(`group:${g.name}`, v)),
+    rerender,
+  });
+  const delKey = `grp-del:${g.name}`;
+  const why = g.name === "default" ? t("grp.delete_default") : members.length ? t("grp.delete_members") : null;
+  const armedDel = armedFor(delKey);
+  const del = el(
+    "button",
+    {
+      class: `btn small${armedDel ? " danger armed" : ""}`,
+      type: "button",
+      disabled: !!why,
+      title: why,
+      onclick: () => (armedDel ? (disarmKey(), mutate("groups", () => api(`/api/v1/groups/${encodeURIComponent(g.name)}`, { method: "DELETE" }))) : armKey(delKey, true, rerender)),
+    },
+    armedDel ? t("grp.delete_confirm", { name: g.name }) : t("grp.delete"),
+  );
+  return el("div", { class: "grp-card" }, head, meta, el("div", { class: "grp-row" }, desc, save), el("div", { class: "grp-row" }, policy, del), chips);
+}
+
+// formulaire de création (statique dans index.html : la saisie survit aux réaffichages)
+function renderCreateButton() {
+  const armed = armedFor("grp-create");
+  const b = $("grp-submit");
+  b.textContent = armed ? t("pol.confirm_danger") : t("grp.create");
+  b.className = armed ? "btn danger small armed" : "btn primary small";
+  $("grp-cancel").hidden = !armed;
+  $("grp-cancel").textContent = t("grp.cancel");
+}
+$("grp-create").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const name = $("grp-name").value.trim();
+  const description = $("grp-desc").value.trim();
+  const apply = $("grp-apply").value;
+  const rerender = () => renderGroups({ force: true });
+  if (apply === "danger" && !armedFor("grp-create")) return armKey("grp-create", apply, rerender);
+  disarmKey();
+  const body = { name, description };
+  if (apply) body.apply = apply;
+  mutate("groups", async () => {
+    await api("/api/v1/groups", { method: "POST", body: JSON.stringify(body) });
+    $("grp-name").value = "";
+    $("grp-desc").value = "";
+    $("grp-apply").value = "";
+  });
+});
+// changer de politique ou de nom désarme une confirmation en attente
+for (const id of ["grp-apply", "grp-name"])
+  $(id).addEventListener("input", () => {
+    if (armedFor("grp-create")) {
+      disarmKey();
+      renderCreateButton();
+    }
+  });
+$("grp-cancel").addEventListener("click", () => (disarmKey(), renderCreateButton()));
+
+function openGroups(open) {
+  $("groups").hidden = !open;
+  if (open) {
+    $("inbox").hidden = true;
+    renderGroups({ force: true });
+    loadGroups({ force: true });
+  } else if (S.arm?.key.startsWith("grp")) disarmKey();
+}
+$("groups-btn").addEventListener("click", () => openGroups($("groups").hidden));
+$("groups-close").addEventListener("click", () => openGroups(false));
 
 // ── mises à jour : la flotte face à la release publiée (ADR 0016) ─────────────────────────────
 async function loadUpdates() {
@@ -1388,6 +1818,7 @@ function setLang(lang) {
   inspect(S.sel);
   renderUpdates();
   if (!$("inbox").hidden) renderInbox();
+  if (!$("groups").hidden) renderGroups({ force: true });
   const tg = S.console && S.targets.find((x) => x.target === S.console);
   if (tg) renderConsoleHead(tg);
 }
@@ -1405,6 +1836,7 @@ async function start() {
   fit();
   stream();
   loadInbox();
+  loadGroups();
   loadUpdates();
   setInterval(loadUpdates, 60000);
   setInterval(refresh, 20000);
