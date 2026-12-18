@@ -676,12 +676,12 @@ impl SqlRo for Postgres {
                     break;
                 }
                 let mut vals = Vec::with_capacity(out.columns.len());
-                for i in 0..out.columns.len() {
+                for (i, col) in out.columns.iter().enumerate() {
                     let v = match kind {
                         Kind::Wrap => r.try_get::<_, Option<String>>(i).unwrap_or_else(|_| Some("<?>".into())),
                         Kind::Raw => match r.try_get::<_, Option<TextLike>>(i) {
                             Ok(v) => v.map(|t| t.0),
-                            Err(_) => Some(format!("<{}>", out.columns[i].type_name)),
+                            Err(_) => Some(format!("<{}>", col.type_name)),
                         },
                     };
                     bytes += v.as_ref().map_or(0, |s| s.len() as u64) + 1;
